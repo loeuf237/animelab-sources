@@ -1,0 +1,21 @@
+{
+  "id": "voe",
+  "name": "VOE",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "voe.sx",
+    "johnfullwonder",
+    "voe-un-block",
+    "repackers",
+    "roberttranspiration",
+    "audaciousdefaulthouse",
+    "maxfinishsubsequent"
+  ],
+  "description": "Extracteur vidéo intégré pour VOE.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

@@ -1,0 +1,25 @@
+{
+  "id": "doodstream",
+  "name": "Doodstream",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "doodstream.com",
+    "dood.to",
+    "dood.so",
+    "dood.cx",
+    "dood.la",
+    "dood.watch",
+    "dood.ws",
+    "dood.re",
+    "dood.pm",
+    "ds2play",
+    "doods.pro"
+  ],
+  "description": "Extracteur vidéo intégré pour Doodstream.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "mailru",
+  "name": "MailRu",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "my.mail.ru",
+    "mail.ru"
+  ],
+  "description": "Extracteur vidéo intégré pour MailRu.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

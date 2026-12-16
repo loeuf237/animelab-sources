@@ -1,0 +1,23 @@
+{
+  "id": "uqload",
+  "name": "Uqload",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "uqload.is",
+    "uqload.to",
+    "uqload.com",
+    "uqload.co",
+    "uqload.ws",
+    "uqload.net",
+    "uqload.vc",
+    "uqload.bz",
+    "uqload.cx"
+  ],
+  "description": "Extracteur vidéo intégré pour Uqload.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

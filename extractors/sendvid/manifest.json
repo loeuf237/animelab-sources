@@ -1,0 +1,15 @@
+{
+  "id": "sendvid",
+  "name": "Sendvid",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "sendvid.com"
+  ],
+  "description": "Extracteur vidéo intégré pour Sendvid.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

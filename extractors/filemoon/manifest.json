@@ -1,0 +1,21 @@
+{
+  "id": "filemoon",
+  "name": "Filemoon",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "filemoon.sx",
+    "filemoon.to",
+    "filemoon.in",
+    "moonplayer",
+    "byse",
+    "gn1r5n",
+    "weneverbeenfree"
+  ],
+  "description": "Extracteur vidéo intégré pour Filemoon.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

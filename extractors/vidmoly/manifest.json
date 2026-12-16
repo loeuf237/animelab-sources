@@ -1,0 +1,19 @@
+{
+  "id": "vidmoly",
+  "name": "Vidmoly",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "ansembed",
+    "vidmoly",
+    "voembed",
+    "vmeas",
+    "vmpx"
+  ],
+  "description": "Extracteur vidéo intégré pour Vidmoly.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

@@ -1,0 +1,22 @@
+{
+  "id": "kwik",
+  "name": "Kwik",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "kwik.cx",
+    "kwik.si",
+    "kwik.sh",
+    "kwik.link",
+    "pahe.win",
+    "owocdn.top",
+    "uwucdn.top",
+    "nextcdn.org"
+  ],
+  "description": "Extracteur vidéo intégré pour Kwik.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

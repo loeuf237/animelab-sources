@@ -1,0 +1,17 @@
+{
+  "id": "sibnet",
+  "name": "Sibnet",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "sibnet.ru",
+    "video.sibnet.ru",
+    "dv.sibnet.ru"
+  ],
+  "description": "Extracteur vidéo intégré pour Sibnet.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

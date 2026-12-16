@@ -1,0 +1,19 @@
+{
+  "id": "voir-anime",
+  "name": "VoirAnime",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "source",
+  "format": "python",
+  "lang": "fr",
+  "baseUrl": "https://voiranime.cx",
+  "domains": [
+    "voiranime.cx",
+    "voir-anime.to",
+    "voiranime.io",
+    "voiranime.homes"
+  ],
+  "description": "Catalogue anime VF/VOSTFR sur VoirAnime.",
+  "author": "AnimeLab",
+  "entry": "source.py"
+}

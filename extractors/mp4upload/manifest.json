@@ -1,0 +1,15 @@
+{
+  "id": "mp4upload",
+  "name": "Mp4upload",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "mp4upload.com"
+  ],
+  "description": "Extracteur vidéo intégré pour Mp4upload.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

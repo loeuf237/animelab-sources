@@ -1,0 +1,18 @@
+{
+  "id": "animepahe",
+  "name": "AnimePahe",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "source",
+  "format": "python",
+  "lang": "en",
+  "baseUrl": "https://animepahe.pw",
+  "domains": [
+    "animepahe.pw",
+    "animepahe.com",
+    "animepahe.org"
+  ],
+  "description": "Anime catalog in English/VOST with Kwik extractor.",
+  "author": "AnimeLab",
+  "entry": "source.py"
+}

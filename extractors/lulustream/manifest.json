@@ -1,0 +1,21 @@
+{
+  "id": "lulustream",
+  "name": "Lulustream",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "lulustream.com",
+    "luluvdo.com",
+    "lplaygo.com",
+    "luplaylu.com",
+    "lulu.st",
+    "tnmr.org",
+    "cdn-tnmr.org"
+  ],
+  "description": "Extracteur vidéo intégré pour Lulustream.",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

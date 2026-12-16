@@ -1,0 +1,16 @@
+{
+  "id": "french-manga",
+  "name": "French-Manga",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "source",
+  "format": "python",
+  "lang": "fr",
+  "baseUrl": "https://w16.french-manga.net",
+  "domains": [
+    "french-manga.net"
+  ],
+  "description": "Catalogue streaming et téléchargement VF/VOSTFR sur French-Manga.",
+  "author": "AnimeLab",
+  "entry": "source.py"
+}
