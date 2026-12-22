@@ -26,8 +26,8 @@ except Exception:  # pragma: no cover - standalone test safety
 logger = logging.getLogger(__name__)
 
 MANIFEST = {
-    "id": "youtube",
-    "name": "YouTube",
+    "id": "youtube-extractor",
+    "name": "YouTube Extractor",
     "version": "1.0.0",
     "apiVersion": 1,
     "kind": "extractor",
@@ -279,8 +279,8 @@ def _build_quality_map(
 class Plugin(ExtractorPlugin):
     """YouTube video extractor plugin using yt-dlp."""
 
-    id = "youtube"
-    name = "YouTube"
+    id = "youtube-extractor"
+    name = "YouTube Extractor"
     version = "1.0.0"
     domains = list(MANIFEST["domains"])
 

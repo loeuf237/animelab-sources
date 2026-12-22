@@ -1,6 +1,6 @@
 {
-  "id": "youtube",
-  "name": "YouTube",
+  "id": "youtube-extractor",
+  "name": "YouTube Extractor",
   "version": "1.0.0",
   "apiVersion": 1,
   "kind": "extractor",
