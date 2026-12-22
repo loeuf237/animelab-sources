@@ -1,0 +1,484 @@
+"""Full YouTube video extractor plugin for AnimeLab (SDK v1).
+
+Supports regular watch URLs, `youtu.be` short links, Shorts, live streams
+(HLS/m3u8), embedded players (`youtube-nocookie.com`), and YouTube Music.
+Extracts multi-quality video streams (progressive MP4 and adaptive DASH with
+separate best-matching audio tracks for FFmpeg muxing) plus manual and
+automatic subtitles.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from animelab.sdk import ExtractorPlugin, ExtractorResult
+
+try:
+    from animelab.services.network.http import VerificationRequired
+except Exception:  # pragma: no cover - standalone test safety
+    class VerificationRequired(Exception):  # type: ignore[no-redef]
+        pass
+
+
+logger = logging.getLogger(__name__)
+
+MANIFEST = {
+    "id": "youtube",
+    "name": "YouTube",
+    "version": "1.0.0",
+    "apiVersion": 1,
+    "kind": "extractor",
+    "format": "python",
+    "lang": "all",
+    "domains": [
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+        "youtu.be",
+        "youtube-nocookie.com",
+        "www.youtube-nocookie.com",
+    ],
+    "description": (
+        "Full YouTube video, Shorts, live stream, and Music extractor "
+        "(multi-quality, DASH audio/video, subtitles, auto-captions) powered by yt-dlp."
+    ),
+    "author": "AnimeLab",
+    "homepage": "https://www.youtube.com",
+    "entry": "extractor.py",
+}
+
+_STANDARD_HEIGHTS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_HEIGHT_RE = re.compile(r"(\d{3,4})\s*p?", re.IGNORECASE)
+
+
+class _QuietLogger:
+    def debug(self, msg: str) -> None:
+        pass
+
+    def warning(self, msg: str) -> None:
+        pass
+
+    def error(self, msg: str) -> None:
+        pass
+
+
+def _canonical_youtube_url(url: str) -> str:
+    """Normalize any YouTube watch/short/live/embed URL to a canonical watch URL."""
+    raw = (url or "").split("#", 1)[0].strip()
+    if not raw:
+        return raw
+    try:
+        parsed = urlparse(raw)
+        host = (parsed.hostname or "").lower()
+        path = parsed.path or ""
+        if host == "youtu.be":
+            vid = path.strip("/").split("/", 1)[0]
+            if _VIDEO_ID_RE.match(vid):
+                return f"https://www.youtube.com/watch?v={vid}"
+        if "youtube.com" in host or "youtube-nocookie.com" in host:
+            if path.startswith("/shorts/") or path.startswith("/live/") or path.startswith("/embed/"):
+                parts = [p for p in path.split("/") if p]
+                if len(parts) >= 2 and _VIDEO_ID_RE.match(parts[1]):
+                    return f"https://www.youtube.com/watch?v={parts[1]}"
+            if path == "/watch":
+                qs = parse_qs(parsed.query)
+                vid = (qs.get("v") or [""])[0]
+                if _VIDEO_ID_RE.match(vid):
+                    return f"https://www.youtube.com/watch?v={vid}"
+    except Exception:
+        pass
+    return raw
+
+
+def _parse_preferred_height(preferred_quality: str | None) -> int | None:
+    if not preferred_quality:
+        return None
+    q = preferred_quality.strip().lower()
+    if q in ("4k", "uhd", "2160", "2160p"):
+        return 2160
+    if q in ("2k", "qhd", "1440", "1440p"):
+        return 1440
+    if q in ("fhd", "fullhd", "full hd", "1080", "1080p"):
+        return 1080
+    if q in ("hd", "720", "720p"):
+        return 720
+    if q in ("sd", "480", "480p"):
+        return 480
+    if q in ("360", "360p"):
+        return 360
+    if q in ("240", "240p"):
+        return 240
+    if q in ("144", "144p"):
+        return 144
+    m = _HEIGHT_RE.search(q)
+    if m:
+        try:
+            return int(m.group(1))
+        except ValueError:
+            return None
+    return None
+
+
+def _is_audio_only_preference(preferred_quality: str | None) -> bool:
+    if not preferred_quality:
+        return False
+    q = preferred_quality.strip().lower()
+    return q in ("audio", "audio only", "mp3", "m4a", "opus", "bestaudio")
+
+
+def _format_size_label(size_bytes: int) -> str:
+    if size_bytes <= 0:
+        return ""
+    if size_bytes >= 1024 * 1024 * 1024:
+        return f"{size_bytes / (1024 ** 3):.2f} Go"
+    return f"{size_bytes / (1024 ** 2):.1f} Mo"
+
+
+def _active_proxy_url() -> str | None:
+    """Read AnimeLab's active proxy URL if configured; return None cleanly otherwise."""
+    try:
+        from animelab.services.network.proxy import proxy_service
+
+        if hasattr(proxy_service, "get_active_proxy_url"):
+            val = proxy_service.get_active_proxy_url()
+            if val:
+                return str(val)
+        cfg = getattr(proxy_service, "get_proxy_config", None)
+        if callable(cfg):
+            info = cfg() or {}
+            if info.get("enabled") and info.get("url"):
+                return str(info["url"])
+    except Exception:
+        pass
+    return None
+
+
+def _format_score(fmt: dict[str, Any], prefer_progressive: bool = False) -> tuple[int, int, int, float]:
+    """Score a video format for compatibility and quality."""
+    has_audio = fmt.get("acodec") not in (None, "none")
+    ext = str(fmt.get("ext") or "").lower()
+    vcodec = str(fmt.get("vcodec") or "").lower()
+    # Prefer H.264/AVC in MP4 container for universal Android/Desktop playback.
+    codec_rank = 3 if vcodec.startswith("avc1") else (2 if ext == "mp4" else (1 if vcodec.startswith("vp9") else 0))
+    prog_rank = 1 if (prefer_progressive and has_audio) else (0 if not prefer_progressive else 0)
+    tbr = float(fmt.get("tbr") or fmt.get("vbr") or 0.0)
+    return (prog_rank, 1 if ext == "mp4" else 0, codec_rank, tbr)
+
+
+def _best_audio_format(formats: list[dict[str, Any]], video_ext: str = "mp4") -> dict[str, Any] | None:
+    audio_candidates = [
+        f for f in formats
+        if f.get("url") and f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")
+    ]
+    if not audio_candidates:
+        return None
+
+    def _audio_score(f: dict[str, Any]) -> tuple[int, int, float]:
+        ext = str(f.get("ext") or "").lower()
+        acodec = str(f.get("acodec") or "").lower()
+        # Match m4a/aac for MP4 containers, opus/webm for WebM containers.
+        if video_ext == "mp4":
+            container_match = 2 if ext == "m4a" or acodec.startswith("mp4a") else (1 if ext == "webm" else 0)
+        else:
+            container_match = 2 if ext == "webm" or acodec.startswith("opus") else (1 if ext == "m4a" else 0)
+        # Prefer original/default audio track when multiple language dubs exist.
+        lang_pref = int(f.get("language_preference") or 0)
+        abr = float(f.get("abr") or f.get("tbr") or 0.0)
+        return (lang_pref, container_match, abr)
+
+    return max(audio_candidates, key=_audio_score)
+
+
+def _extract_subtitles(info: dict[str, Any], base_headers: dict[str, str]) -> list[dict[str, Any]]:
+    subtitles: list[dict[str, Any]] = []
+    seen: set[tuple[str, bool, str]] = set()
+    ext_priority = {"vtt": 3, "srt": 2, "ass": 1, "ttml": 0}
+
+    for key, automatic in (("subtitles", False), ("automatic_captions", True)):
+        raw_map = info.get(key) or {}
+        if not isinstance(raw_map, dict):
+            continue
+        for lang, tracks in raw_map.items():
+            if not isinstance(tracks, list) or not tracks:
+                continue
+            # Pick the best compatible text subtitle format per language (preferring vtt/srt).
+            usable = [
+                t for t in tracks
+                if isinstance(t, dict) and t.get("url") and str(t.get("ext") or "").lower() in ext_priority
+            ]
+            if not usable:
+                continue
+            chosen = max(usable, key=lambda t: ext_priority.get(str(t.get("ext") or "").lower(), -1))
+            track_url = str(chosen["url"])
+            ext = str(chosen.get("ext") or "vtt").lower()
+            dedup_key = (str(lang).lower(), automatic, ext)
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+            label = str(chosen.get("name") or lang)
+            if automatic and "auto" not in label.lower():
+                label = f"{label} (auto)"
+            subtitles.append(
+                {
+                    "url": track_url,
+                    "lang": str(lang),
+                    "label": label,
+                    "format": ext,
+                    "automatic": automatic,
+                    "provenance": "youtube",
+                    "headers": {**base_headers, **(chosen.get("http_headers") or {})},
+                }
+            )
+    return subtitles
+
+
+def _build_quality_map(
+    formats: list[dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, str], dict[str, str]]:
+    """Group best format per standard height (2160p..144p)."""
+    by_label: dict[str, dict[str, Any]] = {}
+    for fmt in formats:
+        if not fmt.get("url"):
+            continue
+        if fmt.get("vcodec") == "none":
+            continue
+        proto = str(fmt.get("protocol") or "").lower()
+        if "mhtml" in proto or str(fmt.get("ext") or "").lower() == "mhtml":
+            continue
+        height = fmt.get("height")
+        if not isinstance(height, int) or height <= 0:
+            continue
+        # Snap near-standard heights cleanly (e.g. 1078 -> 1080p).
+        snapped = next((h for h in _STANDARD_HEIGHTS if abs(height - h) <= 16), height)
+        label = f"{snapped}p"
+        prev = by_label.get(label)
+        if prev is None or _format_score(fmt) > _format_score(prev):
+            by_label[label] = fmt
+
+    # Sort descending by resolution.
+    ordered = sorted(
+        by_label.items(),
+        key=lambda item: int(re.sub(r"\D", "", item[0]) or 0),
+        reverse=True,
+    )
+    ordered_map = dict(ordered)
+    qualities = {label: str(fmt["url"]) for label, fmt in ordered}
+    sizes = {
+        label: _format_size_label(int(fmt.get("filesize") or fmt.get("filesize_approx") or 0))
+        for label, fmt in ordered
+        if int(fmt.get("filesize") or fmt.get("filesize_approx") or 0) > 0
+    }
+    return ordered_map, qualities, sizes
+
+
+class Plugin(ExtractorPlugin):
+    """YouTube video extractor plugin using yt-dlp."""
+
+    id = "youtube"
+    name = "YouTube"
+    version = "1.0.0"
+    domains = list(MANIFEST["domains"])
+
+    def get_default_referer(self, url: str) -> str:
+        return "https://www.youtube.com/"
+
+    def matches(self, url: str) -> bool:
+        if not url:
+            return False
+        try:
+            host = (urlparse(url).hostname or "").lower()
+        except Exception:
+            return False
+        if not host:
+            return False
+        return any(host == d or host.endswith("." + d) for d in self.domains)
+
+    async def extract(
+        self,
+        url: str,
+        referer: str | None = None,
+        preferred_quality: str | None = None,
+    ) -> ExtractorResult | None:
+        if not url or not self.matches(url):
+            return None
+
+        target_url = _canonical_youtube_url(url)
+        ref = referer or self.get_default_referer(target_url)
+
+        try:
+            import yt_dlp
+        except ImportError:
+            logger.warning("[youtube] yt-dlp is not installed in this environment")
+            return None
+
+        proxy_url = _active_proxy_url()
+
+        def _extract_sync() -> dict[str, Any] | None:
+            ydl_opts: dict[str, Any] = {
+                "quiet": True,
+                "no_warnings": True,
+                "skip_download": True,
+                "noplaylist": True,
+                "extract_flat": False,
+                "logger": _QuietLogger(),
+                "http_headers": {
+                    "Referer": ref,
+                },
+            }
+            if proxy_url:
+                ydl_opts["proxy"] = proxy_url
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                return ydl.extract_info(target_url, download=False)
+
+        try:
+            info = await asyncio.to_thread(_extract_sync)
+        except VerificationRequired:
+            raise
+        except Exception as exc:
+            msg = str(exc)
+            if "Sign in to confirm" in msg or "confirm you're not a bot" in msg.lower():
+                logger.warning("[youtube] Verification challenge triggered for %s", target_url)
+                raise VerificationRequired(target_url) from exc
+            logger.debug("[youtube] Extraction failed for %s: %s", target_url, exc)
+            return None
+
+        if not info or not isinstance(info, dict):
+            return None
+
+        formats: list[dict[str, Any]] = [
+            f for f in (info.get("formats") or []) if isinstance(f, dict) and f.get("url")
+        ]
+        headers = self.get_headers(target_url)
+        if ref:
+            headers["Referer"] = ref
+        headers.update(info.get("http_headers") or {})
+
+        # Audio-only extraction support.
+        if _is_audio_only_preference(preferred_quality):
+            best_audio = _best_audio_format(formats, video_ext="mp4")
+            if best_audio and best_audio.get("url"):
+                a_headers = {**headers, **(best_audio.get("http_headers") or {})}
+                a_size = int(best_audio.get("filesize") or best_audio.get("filesize_approx") or -1)
+                return ExtractorResult(
+                    video_url=str(best_audio["url"]),
+                    server_name="YouTube Audio",
+                    quality="Audio",
+                    qualities={"Audio": str(best_audio["url"])},
+                    qualities_sizes={"Audio": _format_size_label(a_size)} if a_size > 0 else {},
+                    headers=a_headers,
+                    size=a_size if a_size > 0 else -1,
+                    subtitles=_extract_subtitles(info, headers),
+                )
+
+        # Live stream handling (prefer HLS manifest).
+        if info.get("is_live"):
+            hls_fmts = [
+                f for f in formats
+                if "m3u8" in str(f.get("protocol") or "").lower() or ".m3u8" in str(f.get("url") or "").lower()
+            ]
+            if hls_fmts:
+                ordered_map, qualities, sizes = _build_quality_map(hls_fmts)
+                selected_label, selected_fmt = (
+                    next(iter(ordered_map.items())) if ordered_map else ("Live", hls_fmts[-1])
+                )
+                return ExtractorResult(
+                    video_url=str(selected_fmt["url"]),
+                    server_name="YouTube Live",
+                    quality=selected_label,
+                    qualities=qualities or {"Live": str(selected_fmt["url"])},
+                    qualities_sizes=sizes,
+                    headers={**headers, **(selected_fmt.get("http_headers") or {})},
+                    size=-1,
+                )
+
+        # Build quality map for VOD / Shorts / Music / Embed.
+        ordered_map, qualities, sizes = _build_quality_map(formats)
+        if not ordered_map:
+            direct = info.get("url")
+            if not direct:
+                return None
+            return ExtractorResult(
+                video_url=str(direct),
+                server_name="YouTube",
+                quality="HD",
+                qualities={"HD": str(direct)},
+                headers=headers,
+                size=int(info.get("filesize") or info.get("filesize_approx") or -1),
+                subtitles=_extract_subtitles(info, headers),
+            )
+
+        # Select target quality.
+        target_height = _parse_preferred_height(preferred_quality)
+        selected_label: str | None = None
+        if target_height is not None:
+            exact = f"{target_height}p"
+            if exact in ordered_map:
+                selected_label = exact
+            else:
+                # Pick highest quality <= target_height, or lowest available.
+                candidates = [
+                    (int(re.sub(r"\D", "", lbl) or 0), lbl)
+                    for lbl in ordered_map
+                ]
+                below = [c for c in candidates if c[0] <= target_height]
+                selected_label = max(below)[1] if below else min(candidates)[1]
+        elif (preferred_quality or "").strip().lower() == "worst":
+            selected_label = list(ordered_map.keys())[-1]
+        else:
+            # Default to 1080p when available (balanced size/quality), else highest available.
+            if "1080p" in ordered_map:
+                selected_label = "1080p"
+            else:
+                selected_label = next(iter(ordered_map.keys()))
+
+        selected_fmt = ordered_map[selected_label]
+        selected_url = str(selected_fmt["url"])
+        selected_ext = str(selected_fmt.get("ext") or "mp4").lower()
+        selected_headers = {**headers, **(selected_fmt.get("http_headers") or {})}
+        video_size = int(selected_fmt.get("filesize") or selected_fmt.get("filesize_approx") or 0)
+
+        audio_tracks: list[dict[str, Any]] = []
+        requirements: list[str] = []
+        total_size = video_size
+
+        if selected_fmt.get("acodec") in (None, "none"):
+            best_audio = _best_audio_format(formats, video_ext=selected_ext)
+            if best_audio and best_audio.get("url"):
+                audio_size = int(best_audio.get("filesize") or best_audio.get("filesize_approx") or 0)
+                if video_size > 0 and audio_size > 0:
+                    total_size = video_size + audio_size
+                audio_tracks.append(
+                    {
+                        "url": str(best_audio["url"]),
+                        "lang": str(best_audio.get("language") or "und"),
+                        "label": str(best_audio.get("format_note") or best_audio.get("format_id") or "Audio"),
+                        "format": str(best_audio.get("ext") or "m4a"),
+                        "required": True,
+                        "provenance": "youtube",
+                        "headers": {**headers, **(best_audio.get("http_headers") or {})},
+                    }
+                )
+                requirements.append("separate_audio")
+
+        return ExtractorResult(
+            video_url=selected_url,
+            server_name="YouTube",
+            quality=selected_label,
+            qualities=qualities,
+            qualities_sizes=sizes,
+            headers=selected_headers,
+            size=total_size if total_size > 0 else -1,
+            subtitles=_extract_subtitles(info, headers),
+            audio_tracks=audio_tracks,
+            requirements=requirements,
+        )
+
+
+YouTubeExtractor = Plugin
+
+__all__ = ["MANIFEST", "Plugin", "YouTubeExtractor"]

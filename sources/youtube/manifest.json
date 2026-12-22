@@ -1,0 +1,31 @@
+{
+  "id": "youtube",
+  "name": "YouTube",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "source",
+  "format": "python",
+  "lang": "all",
+  "baseUrl": "https://www.youtube.com",
+  "domains": [
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "music.youtube.com",
+    "youtu.be",
+    "youtube-nocookie.com"
+  ],
+  "description": "Full YouTube source: search videos/playlists/channels, paste direct links (videos, Shorts, live, playlists, @handles), browse discovery feeds, and stream/download with multi-quality & subtitles.",
+  "author": "AnimeLab",
+  "homepage": "https://www.youtube.com",
+  "entry": "source.py",
+  "capabilities": {
+    "search": true,
+    "detail": true,
+    "latest": true,
+    "popular": true,
+    "catalogue": false,
+    "featured": false,
+    "multi_tags": false
+  }
+}
