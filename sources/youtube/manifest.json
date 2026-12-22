@@ -1,7 +1,7 @@
 {
   "id": "youtube",
   "name": "YouTube",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 1,
   "kind": "source",
   "format": "python",
@@ -15,7 +15,7 @@
     "youtu.be",
     "youtube-nocookie.com"
   ],
-  "description": "Full YouTube source: search videos/playlists/channels, paste direct links (videos, Shorts, live, playlists, @handles), browse discovery feeds, and stream/download with multi-quality & subtitles.",
+  "description": "Full YouTube source (InnerTube + yt-dlp fallback): fast search, direct links (videos, Shorts, live, playlists, @handles), discovery feeds, and multi-quality streaming/download with subtitles.",
   "author": "AnimeLab",
   "homepage": "https://www.youtube.com",
   "entry": "source.py",

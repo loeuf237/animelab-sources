@@ -1,7 +1,7 @@
 {
   "id": "youtube-extractor",
   "name": "YouTube Extractor",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 1,
   "kind": "extractor",
   "format": "python",
@@ -15,7 +15,7 @@
     "youtube-nocookie.com",
     "www.youtube-nocookie.com"
   ],
-  "description": "Full YouTube video, Shorts, live stream, and Music extractor (multi-quality, DASH audio/video, subtitles, auto-captions) powered by yt-dlp.",
+  "description": "Full YouTube video, Shorts, live stream, and Music extractor (multi-quality, DASH audio/video, subtitles, auto-captions) powered by yt-dlp with AnimeLab session cookies & JS runtime detection.",
   "author": "AnimeLab",
   "homepage": "https://www.youtube.com",
   "entry": "extractor.py"
