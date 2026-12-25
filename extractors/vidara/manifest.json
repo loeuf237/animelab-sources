@@ -1,0 +1,18 @@
+{
+  "id": "vidara",
+  "name": "Vidara",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "extractor",
+  "format": "python",
+  "lang": "all",
+  "domains": [
+    "vidara.to",
+    "vidara.so",
+    "ogbnequ.store",
+    "97bf1.com"
+  ],
+  "description": "Extracteur vidéo natif Vidara (vidara.to / ogbnequ.store).",
+  "author": "AnimeLab",
+  "entry": "extractor.py"
+}

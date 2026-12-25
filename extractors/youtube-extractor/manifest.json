@@ -1,7 +1,7 @@
 {
   "id": "youtube-extractor",
   "name": "YouTube Extractor",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "apiVersion": 1,
   "kind": "extractor",
   "format": "python",

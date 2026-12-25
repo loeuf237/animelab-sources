@@ -15,11 +15,11 @@ import html
 import httpx
 from bs4 import BeautifulSoup
 
-from animelab.config import settings
+from animelab.core.config import settings
 from animelab.models.anime import AnimeResult, AnimeDetail, Episode
 from animelab.models.download_task import format_bytes
 from animelab.services.network.proxy import proxy_service
-from animelab.security import is_safe_url
+from animelab.security.policy import is_safe_url
 
 logger = logging.getLogger("animelab.voiranime")
 
@@ -118,6 +118,7 @@ class VoirAnimeScrapingService:
         return primary
 
     def _load_persistent_cache(self):
+        self._cache_loaded = True
         try:
             cache_file = settings.CACHE_DIR / "latest_voir_anime.json"
             if cache_file.exists():
@@ -189,7 +190,14 @@ class VoirAnimeScrapingService:
             if task is None or task.done():
                 self._refresh_task = task = spawn(self._safe_refresh_cache(), name="refresh-cache")
             # Keep the refresh alive if a caller times out, and share it with other callers.
-            await asyncio.shield(task)
+            try:
+                await asyncio.shield(task)
+            except VerificationRequired:
+                raise
+            except Exception as exc:
+                if not self.latest_cache:
+                    raise
+                logger.warning("Serving cached releases after transient failure (voir-anime): %s", exc)
         return list(self.latest_cache)
 
     async def _safe_refresh_cache(self):
@@ -1520,6 +1528,7 @@ class VoirAnimeScrapingService:
         except Exception:
             return {}
 
+voiranime_service = VoirAnimeScrapingService(lazy=True)
 
 from animelab.sdk import PluginCapabilities, SourcePlugin
 

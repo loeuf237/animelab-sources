@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 MANIFEST = {
     "id": "youtube-extractor",
     "name": "YouTube Extractor",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "apiVersion": 1,
     "kind": "extractor",
     "format": "python",
@@ -66,6 +66,15 @@ MANIFEST = {
 _STANDARD_HEIGHTS = (2160, 1440, 1080, 720, 480, 360, 240, 144)
 _VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _HEIGHT_RE = re.compile(r"(\d{3,4})\s*p?", re.IGNORECASE)
+_YOUTUBE_AUTH_COOKIE_NAMES = frozenset({
+    "SAPISID",
+    "__Secure-3PAPISID",
+    "__Secure-1PAPISID",
+    "SID",
+    "HSID",
+    "SSID",
+    "LOGIN_INFO",
+})
 
 
 class _QuietLogger:
@@ -79,6 +88,11 @@ class _QuietLogger:
         pass
 
 
+def _is_no_formats_error(msg: str) -> bool:
+    norm = (msg or "").lower()
+    return "no video formats found" in norm or "requested format is not available" in norm
+
+
 def _is_bot_check_error(msg: str) -> bool:
     norm = (msg or "").replace("\u2019", "'").replace("\u2018", "'").lower()
     return (
@@ -86,6 +100,31 @@ def _is_bot_check_error(msg: str) -> bool:
         or "confirm you're not a bot" in norm
         or "not a bot" in norm
         or "login_required" in norm
+    )
+
+
+def _has_youtube_auth_cookies(jar: http.cookiejar.CookieJar | None) -> bool:
+    if jar is None:
+        return False
+    return any(cookie.name in _YOUTUBE_AUTH_COOKIE_NAMES for cookie in jar)
+
+
+def _has_playable_video(info: dict[str, Any] | None) -> bool:
+    if not isinstance(info, dict):
+        return False
+    if info.get("url"):
+        return True
+    if any(
+        isinstance(f, dict) and f.get("url") and f.get("vcodec") != "none"
+        for f in (info.get("requested_formats") or [])
+    ):
+        return True
+    return any(
+        isinstance(f, dict)
+        and f.get("url")
+        and f.get("vcodec") != "none"
+        and "mhtml" not in str(f.get("protocol") or "").lower()
+        for f in (info.get("formats") or [])
     )
 
 
@@ -199,12 +238,14 @@ def _export_session_cookies(target_url: str) -> http.cookiejar.CookieJar | None:
         return None
 
 
-def _format_score(fmt: dict[str, Any]) -> tuple[int, int, float]:
+def _format_score(fmt: dict[str, Any]) -> tuple[int, int, int, float]:
+    proto = str(fmt.get("protocol") or "").lower()
+    is_direct_http = 1 if proto in ("http", "https") else 0
     ext = str(fmt.get("ext") or "").lower()
     vcodec = str(fmt.get("vcodec") or "").lower()
     codec_rank = 3 if vcodec.startswith("avc1") else (2 if ext == "mp4" else (1 if vcodec.startswith("vp9") else 0))
     tbr = float(fmt.get("tbr") or fmt.get("vbr") or 0.0)
-    return (1 if ext == "mp4" else 0, codec_rank, tbr)
+    return (is_direct_http, 1 if ext == "mp4" else 0, codec_rank, tbr)
 
 
 def _best_audio_format(formats: list[dict[str, Any]], video_ext: str = "mp4") -> dict[str, Any] | None:
@@ -308,7 +349,7 @@ class Plugin(ExtractorPlugin):
 
     id = "youtube-extractor"
     name = "YouTube Extractor"
-    version = "1.0.1"
+    version = "1.0.2"
     domains = list(MANIFEST["domains"])
 
     def get_default_referer(self, url: str) -> str:
@@ -337,8 +378,6 @@ class Plugin(ExtractorPlugin):
 
         try:
             import yt_dlp
-            from yt_dlp.networking.common import Response as YtdlResponse
-            from yt_dlp.networking.exceptions import HTTPError
         except ImportError:
             logger.warning("[youtube-extractor] yt-dlp is not installed in this environment")
             return None
@@ -346,32 +385,13 @@ class Plugin(ExtractorPlugin):
         proxy_url = _active_proxy_url()
         js_runtimes = _detect_js_runtimes()
         session_cookies = _export_session_cookies(target_url)
+        has_yt_auth = _has_youtube_auth_cookies(session_cookies)
 
-        def shared_urlopen(request):
-            target = request if isinstance(request, str) else getattr(request, "url", None) or request.full_url
-            method = getattr(request, "method", None) or (
-                request.get_method() if hasattr(request, "get_method") else "GET"
-            )
-            req_headers = dict(getattr(request, "headers", {}) or {})
-            if ref:
-                req_headers.setdefault("Referer", ref)
-            response = source_http.request(
-                method,
-                target,
-                headers=req_headers,
-                data=getattr(request, "data", None),
-            )
-            result = YtdlResponse(
-                io.BytesIO(response.content),
-                str(response.url),
-                dict(response.headers),
-                status=response.status_code,
-            )
-            if response.status_code >= 400:
-                raise HTTPError(result)
-            return result
-
-        def _extract_sync() -> dict[str, Any] | None:
+        def _run_ydl(
+            *,
+            use_cookies: bool,
+            player_clients: list[str] | None = None,
+        ) -> dict[str, Any] | None:
             ydl_opts: dict[str, Any] = {
                 "quiet": True,
                 "no_warnings": True,
@@ -388,16 +408,59 @@ class Plugin(ExtractorPlugin):
                 ydl_opts["remote_components"] = {"ejs:github"}
             if proxy_url:
                 ydl_opts["proxy"] = proxy_url
+            if player_clients:
+                ydl_opts["extractor_args"] = {"youtube": {"player_client": player_clients}}
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                if session_cookies is not None:
+                if use_cookies and session_cookies is not None:
                     for cookie in session_cookies:
                         try:
                             ydl.cookiejar.set_cookie(cookie)
                         except Exception:
                             pass
-                elif source_http is not None:
-                    ydl.urlopen = shared_urlopen
                 return ydl.extract_info(target_url, download=False)
+
+        def _extract_sync() -> dict[str, Any] | None:
+            # On Android (and any environment without a JS runtime), yt-dlp disables
+            # cookie-free mobile clients whenever cookies are present in cookiejar.
+            # Try cookie-free clients first when no JS runtime exists, and only send
+            # genuine authenticated YouTube cookies.
+            attempts: list[tuple[bool, list[str] | None]] = []
+            if js_runtimes and has_yt_auth:
+                attempts.append((True, None))
+                attempts.append((False, None))
+                attempts.append((False, ["android_sdkless"]))
+                attempts.append((False, ["android_vr"]))
+            else:
+                attempts.append((False, None))
+                attempts.append((False, ["android_sdkless"]))
+                attempts.append((False, ["android_vr"]))
+                if has_yt_auth:
+                    attempts.append((True, None))
+
+            saw_bot_check = False
+            saw_no_formats = False
+            last_exc: Exception | None = None
+            for use_cookies, clients in attempts:
+                try:
+                    candidate = _run_ydl(use_cookies=use_cookies, player_clients=clients)
+                    if _has_playable_video(candidate):
+                        return candidate
+                    saw_no_formats = True
+                except VerificationRequired:
+                    raise
+                except Exception as exc:
+                    last_exc = exc
+                    msg = str(exc)
+                    if _is_bot_check_error(msg):
+                        saw_bot_check = True
+                    elif _is_no_formats_error(msg):
+                        saw_no_formats = True
+
+            if saw_bot_check or (not has_yt_auth and saw_no_formats):
+                raise VerificationRequired(target_url) from last_exc
+            if last_exc is not None:
+                raise last_exc
+            return None
 
         try:
             info = await asyncio.to_thread(_extract_sync)

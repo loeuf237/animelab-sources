@@ -12,9 +12,9 @@ from urllib.parse import urljoin, urlparse, urlunparse
 from bs4 import BeautifulSoup
 import httpx
 
-from animelab.config import settings
+from animelab.core.config import settings
 from animelab.models.anime import AnimeDetail, AnimeResult, Episode
-from animelab.security import is_safe_url
+from animelab.security.policy import is_safe_url
 from animelab.services.app.background import spawn
 from animelab.services.extractors import extractor_registry
 from animelab.services.sources.french_manga import scraping_service
@@ -33,9 +33,10 @@ _STATIC_HOSTS = frozenset({
     "french-stream.net",
     "www.french-stream.net",
     "fs016.lol",
+    "fs2.site",
 })
 _IGNORED_PORTAL_PREFIXES = ("fstv.", "fsound.")
-_HOSTER_PRIORITY = ("vidzy", "uqload", "voe", "filmoon", "filemoon", "dood", "netu", "premium")
+_HOSTER_PRIORITY = ("vidzy", "vidara", "filmoon", "filemoon", "dood", "voe", "uqload", "netu", "premium")
 
 _FILM_VERSION_MAP = {
     "vff": "VFF",
@@ -136,19 +137,34 @@ def _clean_player_url(raw: str) -> str:
     return url if url.startswith(("http://", "https://")) else ""
 
 
-def _pick_best_player(players: Dict[str, Any]) -> tuple[str, Dict[str, str]]:
+def _order_players(players: Dict[str, Any]) -> tuple[List[str], Dict[str, str]]:
     clean: Dict[str, str] = {}
     for name, raw_url in players.items():
         url = _clean_player_url(str(raw_url or ""))
         if url:
             clean[str(name).lower()] = url
     if not clean:
-        return ("", {})
-    for preferred in _HOSTER_PRIORITY:
-        for p_name, p_url in clean.items():
-            if preferred in p_name or (preferred == "vidzy" and _is_vidzy_url(p_url)):
-                return (p_url, clean)
-    return (next(iter(clean.values())), clean)
+        return ([], {})
+
+    def _rank(item: tuple[str, str]) -> int:
+        p_name, p_url = item
+        low_url = p_url.lower()
+        if _is_vidzy_url(p_url) or "vidzy" in p_name:
+            return 0
+        if "vidara." in low_url or "ogbnequ." in low_url:
+            return 1
+        for idx, preferred in enumerate(_HOSTER_PRIORITY, start=2):
+            if preferred in p_name or preferred in low_url:
+                return idx
+        return len(_HOSTER_PRIORITY) + 5
+
+    ordered = [u for _, u in sorted(clean.items(), key=_rank)]
+    return (list(dict.fromkeys(ordered)), clean)
+
+
+def _pick_best_player(players: Dict[str, Any]) -> tuple[str, Dict[str, str]]:
+    ordered, clean = _order_players(players)
+    return (ordered[0] if ordered else "", clean)
 
 
 def normalize_french_stream_url(url: str, base_url: Optional[str] = None) -> str:
@@ -186,6 +202,7 @@ class FrenchStreamService:
         self.is_refreshing: bool = False
         self._refresh_task: Optional[asyncio.Task[Any]] = None
         self._cache_loaded: bool = False
+        self._episode_players: Dict[str, List[str]] = {}
         if not lazy:
             self._load_persistent_cache()
 
@@ -327,7 +344,14 @@ class FrenchStreamService:
             task = self._refresh_task
             if task is None or task.done():
                 self._refresh_task = task = spawn(self._safe_refresh_cache(), name="refresh-french-stream")
-            await asyncio.shield(task)
+            try:
+                await asyncio.shield(task)
+            except VerificationRequired:
+                raise
+            except Exception as exc:
+                if not self.latest_cache:
+                    raise
+                logger.warning("Serving cached releases after transient failure (french-stream): %s", exc)
         return list(self.latest_cache)
 
     async def _safe_refresh_cache(self) -> None:
@@ -718,7 +742,8 @@ class FrenchStreamService:
                     ep_num = int(ep_str)
                 except (TypeError, ValueError):
                     continue
-                player_url, clean_players = _pick_best_player(players)
+                ordered_urls, clean_players = _order_players(players)
+                player_url = ordered_urls[0] if ordered_urls else ""
                 if not player_url:
                     continue
                 ep_meta = info_node.get(ep_str) if isinstance(info_node.get(ep_str), dict) else {}
@@ -726,6 +751,9 @@ class FrenchStreamService:
                 ep_synopsis = str(ep_meta.get("synopsis") or "").strip() or None
                 ep_thumb = str(ep_meta.get("poster") or "").strip() or None
                 dl_url = _vidzy_download_url(player_url) or player_url
+                if len(ordered_urls) > 1:
+                    self._episode_players[player_url] = ordered_urls
+                    self._episode_players[dl_url] = ordered_urls
                 episodes.append(
                     Episode(
                         number=ep_num,
@@ -789,10 +817,15 @@ class FrenchStreamService:
         )
         for ver_label in sorted_versions:
             hoster_urls = by_version[ver_label]
-            primary_url, clean_players = _pick_best_player(hoster_urls)
+            ordered_urls, clean_players = _order_players(hoster_urls)
+            primary_url = ordered_urls[0] if ordered_urls else ""
             if not primary_url or primary_url in seen_primary_urls:
                 continue
             seen_primary_urls.add(primary_url)
+            dl_url = _vidzy_download_url(primary_url) or primary_url
+            if len(ordered_urls) > 1:
+                self._episode_players[primary_url] = ordered_urls
+                self._episode_players[dl_url] = ordered_urls
             episodes.append(
                 Episode(
                     number=1,
@@ -800,7 +833,7 @@ class FrenchStreamService:
                     synopsis=None,
                     thumbnailUrl=meta_out.get("affiche"),
                     playerUrl=primary_url,
-                    downloadPageUrl=_vidzy_download_url(primary_url) or primary_url,
+                    downloadPageUrl=dl_url,
                     version=ver_label,
                     nativeMetadata={"players": clean_players, "isFilm": True},
                 )
@@ -843,42 +876,78 @@ class FrenchStreamService:
     # Video resolution
     # -------------------------------------------------------------------------
 
-    def extract_download_info(self, url: str) -> Dict[str, Any]:
-        """Synchronously resolve a Vidzy / Luluvdo URL via the shared Vidzy extractor."""
-        return scraping_service.extract_download_info(url)
-
-    async def resolve_episode_stream(
+    def extract_download_info(
         self, url: str, preferred_quality: Optional[str] = None
     ) -> Dict[str, Any]:
-        """Resolve a French-Stream embed URL (Vidzy or generic hoster like Uqload/VOE)."""
-        clean_url = _clean_player_url(url)
-        if not clean_url:
-            return {}
-        if _is_vidzy_url(clean_url):
-            info = await asyncio.to_thread(scraping_service.extract_download_info, clean_url)
-            return {
-                **info,
-                "serverType": "vidzy",
-                "selectedQuality": preferred_quality or "HD",
-            }
-        extracted = await extractor_registry.extract(
-            clean_url,
-            referer=f"{self.base_url}/",
-            preferred_quality=preferred_quality,
-        )
-        if extracted and extracted.video_url:
-            return {
-                "videoUrl": extracted.video_url,
-                "serverType": extracted.server_name or "imported",
-                "selectedQuality": extracted.quality or preferred_quality or "HD",
-                "videoQualities": json.dumps(extracted.qualities) if extracted.qualities else "{}",
-                "subtitles": json.dumps(extracted.subtitles) if extracted.subtitles else "[]",
-                "subtitleUrl": extracted.subtitles[0]["url"] if extracted.subtitles else "",
-                "headers": extracted.headers or {},
-                "size": extracted.size,
-            }
-        return {}
+        """Synchronously resolve a Vidzy / Luluvdo URL via the active Vidzy extractor."""
+        try:
+            from animelab.services.sources.plugins import native_plugin_manager
 
+            active_fm = native_plugin_manager.get_source_by_id("french-manga") or scraping_service
+        except Exception:
+            active_fm = scraping_service
+        return active_fm.extract_download_info(url, preferred_quality=preferred_quality)
+
+    def get_alternate_players(self, url: str) -> List[str]:
+        clean = _clean_player_url(url)
+        candidates = list(self._episode_players.get(clean) or self._episode_players.get(url) or [])
+        if clean and clean not in candidates:
+            candidates.insert(0, clean)
+        return candidates
+
+    async def resolve_episode_stream(
+        self,
+        url: str,
+        preferred_quality: Optional[str] = None,
+        *,
+        for_playback: bool = False,
+    ) -> Dict[str, Any]:
+        """Resolve a French-Stream embed URL with automatic fallback across alternate hosters."""
+        candidates = self.get_alternate_players(url)
+        if not candidates:
+            return {}
+        for clean_url in candidates:
+            try:
+                if _is_vidzy_url(clean_url):
+                    info = await asyncio.to_thread(
+                        self.extract_download_info,
+                        clean_url,
+                        preferred_quality=preferred_quality,
+                    )
+                    if info and info.get("videoUrl"):
+                        out = {
+                            **info,
+                            "serverType": info.get("serverType") or "vidzy",
+                            "selectedQuality": info.get("selectedQuality") or preferred_quality or "HD",
+                        }
+                        if for_playback and out.get("masterUrl") and out.get("audioTracks"):
+                            out["playbackUrl"] = out["masterUrl"]
+                        return out
+                else:
+                    extracted = await extractor_registry.extract(
+                        clean_url,
+                        referer=f"{self.base_url}/",
+                        preferred_quality=preferred_quality,
+                    )
+                    if extracted and extracted.video_url:
+                        return {
+                            "videoUrl": extracted.video_url,
+                            "serverType": extracted.server_name or "imported",
+                            "selectedQuality": extracted.quality or preferred_quality or "HD",
+                            "videoQualities": json.dumps(extracted.qualities) if extracted.qualities else "{}",
+                            "subtitles": json.dumps(extracted.subtitles) if extracted.subtitles else "[]",
+                            "subtitleUrl": extracted.subtitles[0]["url"] if extracted.subtitles else "",
+                            "audioTracks": list(extracted.audio_tracks or []),
+                            "requirements": list(extracted.requirements or []),
+                            "headers": extracted.headers or {},
+                            "size": extracted.size,
+                        }
+            except VerificationRequired:
+                raise
+            except Exception as exc:
+                logger.debug("[french-stream] Hoster %s failed, trying next fallback: %s", clean_url, exc)
+                continue
+        return {}
 
 from animelab.sdk import PluginCapabilities, SourcePlugin
 
@@ -891,7 +960,7 @@ class Plugin(SourcePlugin):
         popular=True,
         catalogue=True,
         featured=True,
-        multi_tags=True,
+        multi_tags=False,
     )
 
     def __init__(self, ctx=None, manifest=None) -> None:

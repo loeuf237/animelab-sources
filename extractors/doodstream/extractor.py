@@ -11,8 +11,11 @@ from animelab.sdk import ExtractorPlugin, ExtractorResult
 
 logger = logging.getLogger(__name__)
 
+
 class DoodstreamExtractor(ExtractorPlugin):
+    id = "doodstream"
     name = "Doodstream"
+    version = "1.1.0"
     domains = [
         "doodstream.com",
         "dood.to",
@@ -23,9 +26,26 @@ class DoodstreamExtractor(ExtractorPlugin):
         "dood.ws",
         "dood.re",
         "dood.pm",
+        "dood.li",
+        "dood.wf",
+        "dood.yt",
+        "dood.sh",
+        "d000d.com",
+        "d0000d.com",
         "ds2play",
+        "ds2video.com",
         "doods.pro",
+        "playmogo.com",
+        "trakx.lol",
     ]
+
+    def matches(self, url: str) -> bool:
+        if not url:
+            return False
+        low = url.lower()
+        if "trakx.lol" in low:
+            return "/dood" in low or "/doood" in low
+        return super().matches(url)
 
     def get_default_referer(self, url: str) -> Optional[str]:
         try:
@@ -58,19 +78,18 @@ class DoodstreamExtractor(ExtractorPlugin):
                 if resp.status_code != 200:
                     return None
 
+                final_url = str(getattr(resp, "url", "") or url)
+                active_host = urlparse(final_url).netloc or host
+
                 html = resp.text
                 md5_match = re.search(r"/(pass_md5/[^\"'/\s]+)", html)
                 if not md5_match:
                     return None
 
                 pass_md5_path = md5_match.group(1)
-                pass_md5_url = f"https://{host}/{pass_md5_path}"
+                pass_md5_url = f"https://{active_host}/{pass_md5_path}"
 
-                # Token makePlay
-                token_match = re.search(r"makePlay.*?return\s*a\s*\+\s*\"([^\"]+)\"", html)
-                token_suffix = token_match.group(1) if token_match else ""
-
-                md5_headers = {"Referer": url, "User-Agent": headers.get("User-Agent", "")}
+                md5_headers = {"Referer": final_url, "User-Agent": headers.get("User-Agent", "")}
                 md5_resp = await client.get(pass_md5_url, headers=md5_headers)
                 if md5_resp.status_code != 200 or not md5_resp.text:
                     return None
@@ -86,7 +105,7 @@ class DoodstreamExtractor(ExtractorPlugin):
                     server_name="Doodstream",
                     quality="HD",
                     qualities={"HD": direct_video_url},
-                    headers={"Referer": f"https://{host}/"},
+                    headers={"Referer": f"https://{active_host}/"},
                 )
         except VerificationRequired:
             raise

@@ -11,9 +11,9 @@ from urllib.parse import quote_plus, urljoin, urlparse
 from bs4 import BeautifulSoup
 import httpx
 
-from animelab.config import settings
+from animelab.core.config import settings
 from animelab.models.anime import AnimeResult, AnimeDetail, Episode
-from animelab.security import is_safe_url
+from animelab.security.policy import is_safe_url
 from animelab.services.extractors.unpacking import try_unpack, unpack_all
 
 logger = logging.getLogger("animelab.animepahe")
@@ -209,7 +209,14 @@ class AnimepaheService:
             if task is None or task.done():
                 self._refresh_task = task = spawn(self._safe_refresh_cache(), name="refresh-cache")
             # Keep the refresh alive if a caller times out, and share it with other callers.
-            await asyncio.shield(task)
+            try:
+                await asyncio.shield(task)
+            except VerificationRequired:
+                raise
+            except Exception as exc:
+                if not self.latest_cache:
+                    raise
+                logger.warning("Serving cached releases after transient failure (animepahe): %s", exc)
         return list(self.latest_cache)
 
     async def _safe_refresh_cache(self):
@@ -222,7 +229,7 @@ class AnimepaheService:
     async def refresh_cache(self):
         try:
             logger.info("[animepahe] Loading latest releases from %s", self.base_url)
-            data = await self._fetch_api("/api?m=airing&page=1", timeout=7.0)
+            data = await self._fetch_api("/api?m=airing&page=1", timeout=25.0)
             if data and "data" in data:
                 results: List[AnimeResult] = []
                 for item in data.get("data", []):
@@ -688,6 +695,8 @@ class AnimepaheService:
         return None
 
 
+animepahe_service = AnimepaheService(lazy=True)
+
 from animelab.sdk import PluginCapabilities, SourcePlugin
 
 
@@ -696,7 +705,7 @@ class Plugin(SourcePlugin):
         search=True,
         detail=True,
         latest=True,
-        popular=True,
+        popular=False,
         catalogue=True,
         featured=False,
         multi_tags=False,

@@ -5,23 +5,31 @@ import json
 import logging
 import re
 import time
-from typing import List, Optional, Dict
+from typing import Any, List, Optional, Dict
 from urllib.parse import urljoin, parse_qs, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
 
-from animelab.config import settings
+from animelab.core.config import settings
 from animelab.models.anime import AnimeResult, AnimeDetail, Episode
 from animelab.services.network.proxy import proxy_service
 from animelab.services.extractors.unpacking import try_unpack
 from animelab.services.subtitles.service import normalize_subtitles
-from animelab.security import is_safe_url
+from animelab.security.policy import is_safe_url
 from animelab.services.extractors.lulustream import (
+    LULU_DEFAULT_ACCEPT_LANGUAGE,
     effective_embed_headers,
     is_lulu_url,
-    parse_lulu_master,
+    lulu_master_fallback_url,
+    parse_lulu_master_variants,
     parse_lulu_sources,
+)
+from animelab.services.media.hls import (
+    parse_hls_master_full,
+    resolve_hls_uri,
+    select_hls_variant,
+    variants_to_quality_map,
 )
 
 logger = logging.getLogger("animelab.scraping")
@@ -38,6 +46,7 @@ class ScrapingService:
         self.last_cache_time: float = 0.0
         self.is_refreshing: bool = False
         self._cache_loaded: bool = False
+        self._episode_players: Dict[str, List[str]] = {}
         if not lazy:
             self._load_persistent_cache()
 
@@ -104,7 +113,14 @@ class ScrapingService:
             if task is None or task.done():
                 self._refresh_task = task = spawn(self._safe_refresh_cache(), name="refresh-cache")
             # Keep the refresh alive if a caller times out, and share it with other callers.
-            await asyncio.shield(task)
+            try:
+                await asyncio.shield(task)
+            except VerificationRequired:
+                raise
+            except Exception as exc:
+                if not self.latest_cache:
+                    raise
+                logger.warning("Serving cached releases after transient failure (french-manga): %s", exc)
         return list(self.latest_cache)
 
     async def _safe_refresh_cache(self):
@@ -531,9 +547,12 @@ class ScrapingService:
                     except ValueError:
                         continue
 
-                    player_url = self._pick_player_url(players)
+                    ordered_players = self._order_player_urls(players)
+                    player_url = ordered_players[0] if ordered_players else ""
                     download_page_url = player_url
                     if player_url:
+                        if len(ordered_players) > 1:
+                            self._episode_players[player_url] = ordered_players
                         if "vidzy" in player_url:
                             download_page_url = (
                                 player_url.replace("/embed-", "/d/")
@@ -542,6 +561,8 @@ class ScrapingService:
                             )
                             if not download_page_url.endswith("_n"):
                                 download_page_url += "_n"
+                            if len(ordered_players) > 1:
+                                self._episode_players[download_page_url] = ordered_players
 
                         ep_title = f"Épisode {ep_num}"
                         info_node = data.get("info", {})
@@ -550,6 +571,11 @@ class ScrapingService:
                             if isinstance(ep_info, dict) and ep_info.get("title"):
                                 ep_title = ep_info["title"]
 
+                        clean_players = {
+                            str(k).lower(): str(v).strip()
+                            for k, v in players.items()
+                            if isinstance(v, str) and v.strip().startswith("http")
+                        }
                         episodes.append(
                             Episode(
                                 number=ep_num,
@@ -557,6 +583,7 @@ class ScrapingService:
                                 playerUrl=player_url,
                                 downloadPageUrl=download_page_url,
                                 version=display_version,
+                                nativeMetadata={"players": clean_players} if clean_players else {},
                             )
                         )
         except Exception as e:
@@ -566,20 +593,29 @@ class ScrapingService:
         return episodes
 
     @staticmethod
+    def _order_player_urls(players: Dict[str, str]) -> List[str]:
+        """Order candidate hosters by reliability: Lulustream > Vidara > Vidzy > others."""
+        urls = list(dict.fromkeys(u.strip() for u in players.values() if isinstance(u, str) and u.strip().startswith("http")))
+        def _rank(u: str) -> int:
+            low = u.lower()
+            if is_lulu_url(u):
+                return 0
+            if "vidara." in low or "ogbnequ." in low:
+                return 1
+            if "vidzy" in low:
+                return 2
+            return 3
+        return sorted(urls, key=_rank)
+
+    @staticmethod
     def _pick_player_url(players: Dict[str, str]) -> str:
         """Choose the best hoster. The site mislabels keys, so classify by URL.
 
-        Lulustream embeds expose a plain HLS master and are preferred; Vidzy is
-        the fallback, then whatever other hoster is listed.
+        Lulustream and Vidara embeds expose clean HLS masters and are preferred;
+        Vidzy is the fallback, then whatever other hoster is listed.
         """
-        urls = [u for u in players.values() if isinstance(u, str) and u]
-        for u in urls:
-            if is_lulu_url(u):
-                return u
-        for u in urls:
-            if "vidzy" in u.lower():
-                return u
-        return urls[0] if urls else ""
+        ordered = ScrapingService._order_player_urls(players)
+        return ordered[0] if ordered else ""
 
     def parse_episodes_from_dom(self, soup: BeautifulSoup) -> List[Episode]:
         episodes: List[Episode] = []
@@ -668,7 +704,9 @@ class ScrapingService:
     # Extraction du lien de téléchargement Vidzy
     # -------------------------------------------------------------------------
 
-    def extract_download_info(self, vidzy_url: str) -> Dict[str, str]:
+    def extract_download_info(
+        self, vidzy_url: str, preferred_quality: Optional[str] = None
+    ) -> Dict[str, Any]:
         logger.info("Extracting direct link from: %s", vidzy_url)
         result = {
             "videoUrl": "",
@@ -677,7 +715,7 @@ class ScrapingService:
         }
 
         if is_lulu_url(vidzy_url):
-            return self._extract_lulu_info(vidzy_url)
+            return self._extract_lulu_info(vidzy_url, preferred_quality=preferred_quality)
 
         domain = "https://vidzy.live"
         m_domain = re.search(r"(https?://[^/]+)", vidzy_url)
@@ -691,7 +729,29 @@ class ScrapingService:
         download_url = f"{domain}/d/{video_id}_n"
         embed_url = f"{domain}/embed-{video_id}.html"
 
-        # 1. Extraction vidéo directe depuis la page de téléchargement (prioritaire)
+        # 0. Lecteur Video.js HLS moderne de Vidzy (vidzy.org / vidzy.live):
+        #    var TOK="...", EXP="...", SRC="https:\/\/u14.vidzy.org\/hls\/...\/master.m3u8?s=...&e=..."
+        #    ou var SRC="https:\/\/u14.vidzy.org\/px\/...\/master.m3u8", ST="...\/stat"
+        embed_html = ""
+        try:
+            with self._get_client(follow_redirects=True, timeout=12.0) as embed_client:
+                embed_resp = embed_client.get(embed_url, headers={"Referer": f"{domain}/"})
+                if embed_resp.status_code == 200:
+                    embed_html = embed_resp.text
+                    vidzy_hls = self._extract_vidzy_modern_hls(
+                        embed_html,
+                        domain=domain,
+                        embed_client=embed_client,
+                        preferred_quality=preferred_quality,
+                    )
+                    if vidzy_hls and vidzy_hls.get("videoUrl"):
+                        return vidzy_hls
+        except VerificationRequired:
+            raise
+        except Exception as e:
+            logger.debug("Vidzy modern HLS extraction failed on %s: %s", embed_url, e)
+
+        # 1. Extraction vidéo directe depuis la page de téléchargement (format historique Vidzy)
         try:
             with self._get_client(follow_redirects=True) as client:
                 dl_page_resp = client.get(download_url, headers={"Referer": f"{domain}/"})
@@ -744,32 +804,28 @@ class ScrapingService:
 
         # 2. Extraction des sous-titres (optionnelle, isolée avec timeout court)
         try:
-            with self._get_client(follow_redirects=True, timeout=5.0) as sub_client:
-                embed_resp = sub_client.get(embed_url)
-                if embed_resp.status_code == 200:
-                    search_source = try_unpack(embed_resp.text)
-                    subtitles_list = self._extract_all_subtitles(search_source, embed_resp.text, embed_url)
-                    result["subtitles"] = json.dumps(subtitles_list)
-                    if subtitles_list:
-                        result["subtitleUrl"] = subtitles_list[0].get("url", "")
+            if not embed_html:
+                with self._get_client(follow_redirects=True, timeout=5.0) as sub_client:
+                    embed_resp = sub_client.get(embed_url)
+                    if embed_resp.status_code == 200:
+                        embed_html = embed_resp.text
+            if embed_html:
+                search_source = try_unpack(embed_html)
+                subtitles_list = self._extract_all_subtitles(search_source, embed_html, embed_url)
+                result["subtitles"] = json.dumps(subtitles_list)
+                if subtitles_list:
+                    result["subtitleUrl"] = subtitles_list[0].get("url", "")
         except VerificationRequired:
             raise
         except Exception as e:
             logger.debug("Subtitles unavailable or timed out on %s: %s", embed_url, e)
 
-        # 2b. Nouveau lecteur Vidzy : le flux HLS est directement dans la page embed
-        if not result.get("videoUrl"):
-            try:
-                with self._get_client(follow_redirects=True, timeout=10.0) as embed_client:
-                    embed_html = embed_client.get(embed_url, headers={"Referer": f"{domain}/"}).text
-                m_hls = re.search(r"""RU\s*=\s*["']([^"']+\.m3u8[^"']*)["']""", embed_html)
-                if m_hls:
-                    result["videoUrl"] = m_hls.group(1)
-                    result["headers"] = {"Referer": f"{domain}/"}
-            except VerificationRequired:
-                raise
-            except Exception as e:
-                logger.debug("Vidzy embed HLS lookup failed on %s: %s", embed_url, e)
+        # 2b. Lecteur Vidzy intermédiaire : RU = "...m3u8"
+        if not result.get("videoUrl") and embed_html:
+            m_hls = re.search(r"""RU\s*=\s*["']([^"']+\.m3u8[^"']*)["']""", embed_html)
+            if m_hls:
+                result["videoUrl"] = m_hls.group(1).replace("\\/", "/")
+                result["headers"] = {"Referer": f"{domain}/"}
 
         # 3. Vérification stricte : refuser si aucune URL vidéo valide n'est extraite
         if not result.get("videoUrl"):
@@ -777,7 +833,160 @@ class ScrapingService:
 
         return result
 
-    def _extract_lulu_info(self, embed_url: str) -> Dict[str, str]:
+    def _extract_vidzy_modern_hls(
+        self,
+        embed_html: str,
+        *,
+        domain: str,
+        embed_client: httpx.Client,
+        preferred_quality: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Parse modern Video.js Vidzy embed (`var TOK, EXP, SRC` / `var ST, SRC`)."""
+        m_src = re.search(r"""\bSRC\s*=\s*["']([^"']+\.m3u8[^"']*)["']""", embed_html)
+        if not m_src:
+            return None
+        master_url = m_src.group(1).replace("\\/", "/").replace("\\u0026", "&").strip()
+        if not master_url.startswith("http"):
+            return None
+
+        hls_headers = {"Referer": f"{domain}/", "Origin": domain}
+        m_st = re.search(r"""\bST\s*=\s*["']([^"']+)["']""", embed_html)
+        if m_st:
+            stat_url = m_st.group(1).replace("\\/", "/").strip()
+            if stat_url.startswith("http"):
+                try:
+                    st_resp = embed_client.get(stat_url, headers=hls_headers, timeout=6.0)
+                    if st_resp.status_code == 200:
+                        st_json = st_resp.json()
+                        if isinstance(st_json, dict) and st_json.get("s") == "dead":
+                            logger.info("Vidzy stream reported dead by stat endpoint: %s", stat_url)
+                            return None
+                except VerificationRequired:
+                    raise
+                except Exception:
+                    pass
+
+        master_resp = embed_client.get(master_url, headers=hls_headers, timeout=12.0)
+        if master_resp.status_code != 200 or "#EXTM3U" not in master_resp.text:
+            return None
+
+        resolved_master_url = str(getattr(master_resp, "url", "") or master_url)
+        variants, subtitles, audio_tracks = parse_hls_master_full(master_resp.text, resolved_master_url)
+        for track in subtitles:
+            track["headers"] = dict(hls_headers)
+
+        video_url = resolved_master_url
+        selected_quality = preferred_quality or "HD"
+        qualities_map: Dict[str, str] = {}
+        chosen_audio_group = ""
+        if variants:
+            chosen = select_hls_variant(variants, preferred_quality=preferred_quality)
+            qualities_map = variants_to_quality_map(variants)
+            if chosen is not None:
+                video_url = chosen.url
+                selected_quality = chosen.label
+                chosen_audio_group = chosen.audio_group
+
+        out_audio: List[Dict[str, Any]] = []
+        requirements: List[str] = []
+        if audio_tracks:
+            matching_audio = [
+                a for a in audio_tracks if not chosen_audio_group or a.group_id == chosen_audio_group
+            ] or audio_tracks
+            matching_audio.sort(key=lambda a: (0 if a.default else 1, 0 if a.autoselect else 1))
+            for idx, tr in enumerate(matching_audio):
+                out_audio.append(
+                    {
+                        "url": resolve_hls_uri(resolved_master_url, tr.url),
+                        "lang": tr.lang or "und",
+                        "label": tr.label or "Audio",
+                        "format": "m3u8",
+                        "default": tr.default or idx == 0,
+                        "required": idx == 0,
+                        "headers": dict(hls_headers),
+                        "provenance": "vidzy",
+                    }
+                )
+            requirements.append("separate_audio")
+
+        return {
+            "videoUrl": video_url,
+            "masterUrl": resolved_master_url,
+            "selectedQuality": selected_quality,
+            "videoQualities": json.dumps(qualities_map or {selected_quality: video_url}),
+            "subtitleUrl": subtitles[0]["url"] if subtitles else "",
+            "subtitles": json.dumps(subtitles),
+            "audioTracks": out_audio,
+            "requirements": requirements,
+            "headers": hls_headers,
+            "serverType": "vidzy",
+        }
+
+    def get_alternate_players(self, url: str) -> List[str]:
+        """Return ordered candidate player URLs for *url* (including alternates discovered on detail)."""
+        candidates = list(self._episode_players.get(url) or [])
+        if url and url not in candidates:
+            candidates.insert(0, url)
+        return candidates
+
+    async def resolve_episode_stream(
+        self,
+        url: str,
+        preferred_quality: Optional[str] = None,
+        *,
+        for_playback: bool = False,
+    ) -> Dict[str, Any]:
+        """Resolve a French-Manga episode URL with automatic fallback across alternate hosters."""
+        from animelab.services.extractors import extractor_registry
+
+        candidates = self.get_alternate_players(url)
+        last_error: Optional[Exception] = None
+        for cand_url in candidates:
+            try:
+                if is_lulu_url(cand_url) or "vidzy" in cand_url.lower():
+                    info = await asyncio.to_thread(
+                        self.extract_download_info,
+                        cand_url,
+                        preferred_quality=preferred_quality,
+                    )
+                    if info and info.get("videoUrl"):
+                        out = dict(info)
+                        out.setdefault("serverType", "Lulustream" if is_lulu_url(cand_url) else "vidzy")
+                        if for_playback and out.get("masterUrl") and out.get("audioTracks"):
+                            out["playbackUrl"] = out["masterUrl"]
+                        return out
+                else:
+                    extracted = await extractor_registry.extract(
+                        cand_url,
+                        referer=self.base_url + "/",
+                        preferred_quality=preferred_quality,
+                    )
+                    if extracted and extracted.video_url:
+                        return {
+                            "videoUrl": extracted.video_url,
+                            "serverType": extracted.server_name or "imported",
+                            "selectedQuality": extracted.quality or preferred_quality or "HD",
+                            "videoQualities": json.dumps(extracted.qualities) if extracted.qualities else "{}",
+                            "subtitles": json.dumps(extracted.subtitles) if extracted.subtitles else "[]",
+                            "subtitleUrl": extracted.subtitles[0]["url"] if extracted.subtitles else "",
+                            "audioTracks": list(extracted.audio_tracks or []),
+                            "requirements": list(extracted.requirements or []),
+                            "headers": extracted.headers or {},
+                            "size": extracted.size,
+                        }
+            except VerificationRequired:
+                raise
+            except Exception as exc:
+                last_error = exc
+                logger.debug("[french-manga] Candidate hoster failed (%s): %s", cand_url, exc)
+                continue
+        if last_error is not None:
+            raise last_error
+        return {}
+
+    def _extract_lulu_info(
+        self, embed_url: str, preferred_quality: Optional[str] = None
+    ) -> Dict[str, Any]:
         """Resolve a Lulustream embed (packed JWPlayer config) to its HLS master."""
         with self._get_client(follow_redirects=True, timeout=15.0) as client:
             resp = client.get(embed_url, headers={"Referer": self.base_url + "/"})
@@ -786,18 +995,33 @@ class ScrapingService:
         urls = parse_lulu_sources(html)
         if not urls:
             raise ValueError(f"Impossible d'extraire le lien direct vidéo depuis {embed_url} (résolution échouée)")
-        cdn_headers = effective_embed_headers(embed_url, str(getattr(resp, "url", "") or ""))
-        video_url, subtitles = urls[0], []
+        cdn_headers = effective_embed_headers(
+            embed_url,
+            str(getattr(resp, "url", "") or ""),
+            accept_language=LULU_DEFAULT_ACCEPT_LANGUAGE,
+        )
+        video_url, chosen_quality, qualities_map, subtitles = urls[0], preferred_quality or "HD", {}, []
         if ".m3u8" in video_url.lower():
             with self._get_client(follow_redirects=True, timeout=15.0) as client:
                 master = client.get(video_url, headers=cdn_headers)
+                fallback = lulu_master_fallback_url(video_url) if master.status_code == 404 else ""
+                if fallback:
+                    retry = client.get(fallback, headers=cdn_headers)
+                    if retry.status_code == 200:
+                        master, video_url = retry, fallback
             if master.status_code != 200:
                 raise ValueError(f"HTTP {master.status_code} on Lulustream master for {embed_url}")
-            video_url, subtitles = parse_lulu_master(master.text, video_url)
+            video_url, chosen_quality, qualities_map, subtitles = parse_lulu_master_variants(
+                master.text, video_url, preferred_quality=preferred_quality
+            )
             for track in subtitles:
                 track["headers"] = dict(cdn_headers)
+        elif video_url:
+            qualities_map = {chosen_quality: video_url}
         return {
             "videoUrl": video_url,
+            "selectedQuality": chosen_quality,
+            "videoQualities": json.dumps(qualities_map or {chosen_quality: video_url}),
             "subtitleUrl": subtitles[0]["url"] if subtitles else "",
             "subtitles": json.dumps(subtitles),
             "headers": cdn_headers,
@@ -886,7 +1110,6 @@ class ScrapingService:
         m = re.search(r"href=['\"]([^'\"]+\.(?:mp4|mkv|avi)[^'\"]*)['\"]", html, re.IGNORECASE)
         return m.group(1) if m else ""
 
-
 from animelab.sdk import PluginCapabilities, SourcePlugin
 
 
@@ -897,8 +1120,8 @@ class Plugin(SourcePlugin):
         latest=True,
         popular=True,
         catalogue=True,
-        featured=False,
-        multi_tags=True,
+        featured=True,
+        multi_tags=False,
     )
 
     def __init__(self, ctx=None, manifest=None) -> None:

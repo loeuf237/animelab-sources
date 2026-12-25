@@ -1,7 +1,7 @@
 {
   "id": "french-stream",
   "name": "French-Stream",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 1,
   "kind": "source",
   "format": "python",
@@ -10,7 +10,8 @@
   "domains": [
     "fs016.lol",
     "french-stream.net",
-    "fstream.net"
+    "fstream.net",
+    "fs2.site"
   ],
   "description": "Catalogue séries/animés sur French-Stream.",
   "author": "AnimeLab",
