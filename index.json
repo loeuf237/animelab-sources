@@ -1,0 +1,554 @@
+{
+  "schemaVersion": 1,
+  "sdkApiVersion": 1,
+  "generatedAt": "2026-12-25T12:49:47.368327+00:00",
+  "plugins": [
+    {
+      "id": "animepahe",
+      "name": "AnimePahe",
+      "version": "1.3.0",
+      "apiVersion": 1,
+      "kind": "source",
+      "format": "python",
+      "lang": "en",
+      "baseUrl": "https://animepahe.pw",
+      "domains": [
+        "animepahe.pw",
+        "animepahe.com",
+        "animepahe.org",
+        "animepahe.ru",
+        "animepahe.si",
+        "animepahe.su"
+      ],
+      "description": "Anime catalog in English/VOST with Kwik extractor.",
+      "author": "AnimeLab",
+      "sha256": "36c693ec0da30a931aa9b8a1a4a74d8a7f11b6a06d0b1daceea6ff7dc8ff1a04",
+      "signature": "hVHFYia0nIUNi/m/yoaeuAxmkiU3p0O3Lz58k2M/nhhEVUZelMl1HVgaptKeICYDuV+Iaf+bogribd5DTTgsBQ==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/sources/animepahe-1.3.0.zip",
+      "iconUrl": "https://animepahe.pw/favicon.ico",
+      "proxyImages": true,
+      "mediaDomains": [
+        "i.animepahe.ru",
+        "i.animepahe.com",
+        "i.animepahe.pw",
+        "i.animepahe.org",
+        "i.animepahe.si",
+        "kwik.cx",
+        "kwik.si",
+        "kwik.link",
+        "kwik.top",
+        "pahe.win",
+        "owocdn.top",
+        "uwucdn.top",
+        "nextcdn.org",
+        "kwikcdn.com"
+      ],
+      "supportedVoices": [
+        "SUB",
+        "ENG"
+      ],
+      "supportedServers": [
+        "Kwik"
+      ],
+      "supportedQualities": [
+        "1080p",
+        "720p",
+        "360p"
+      ],
+      "supportsCustomBaseUrl": true
+    },
+    {
+      "id": "french-manga",
+      "name": "French-Manga",
+      "version": "1.3.0",
+      "apiVersion": 1,
+      "kind": "source",
+      "format": "python",
+      "lang": "fr",
+      "baseUrl": "https://w16.french-manga.net",
+      "domains": [
+        "french-manga.net",
+        "w16.french-manga.net"
+      ],
+      "description": "Catalogue streaming et téléchargement VF/VOSTFR sur French-Manga.",
+      "author": "AnimeLab",
+      "sha256": "4b2b8ba1f134f2f7076c9afd11904a5fb5ce0f9d3386e391fc1fb33c2f4781b5",
+      "signature": "TQ1v0Uq1ly5MD9B5AWQiM0HX5ELIgbEhgk0C42sI4j8L6DLlB4LyZCH1tmSla9XjMR9J4c9pCYcULq99K31DAw==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/sources/french-manga-1.3.0.zip",
+      "iconUrl": "https://w16.french-manga.net/favicon.ico",
+      "proxyImages": true,
+      "mediaDomains": [
+        "vidzy.org",
+        "vidzy.live"
+      ],
+      "supportedVoices": [
+        "VOSTFR",
+        "VF"
+      ],
+      "supportedServers": [
+        "Lulustream",
+        "Vidara",
+        "Vidzy"
+      ],
+      "supportedQualities": [
+        "1080p",
+        "720p",
+        "480p"
+      ],
+      "supportsCustomBaseUrl": true
+    },
+    {
+      "id": "french-stream",
+      "name": "French-Stream",
+      "version": "1.3.0",
+      "apiVersion": 1,
+      "kind": "source",
+      "format": "python",
+      "lang": "fr",
+      "baseUrl": "https://fs2.site",
+      "domains": [
+        "fs2.site",
+        "fs016.lol",
+        "french-stream.net",
+        "fstream.net"
+      ],
+      "description": "Catalogue séries/animés sur French-Stream.",
+      "author": "AnimeLab",
+      "sha256": "8fdfd0aeb31c0b8ba6fed91726e4f1d361a73be7ab635f3eee85ac924184135d",
+      "signature": "LRTXlqqjg7KTwGngypVDzd5rXetRAfE8HLz0jSVzKXW6r3WVj6KHzWMwv9UZDk1lc1wEfodWlYu7dK/os5xIAw==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/sources/french-stream-1.3.0.zip",
+      "iconUrl": "https://fs2.site/apple-touch-icon.png",
+      "proxyImages": true,
+      "mediaDomains": [
+        "vidzy.org",
+        "vidzy.live"
+      ],
+      "supportedVoices": [
+        "VOSTFR",
+        "VF"
+      ],
+      "supportedServers": [
+        "Vidzy",
+        "Vidara",
+        "Doodstream",
+        "VOE",
+        "Uqload"
+      ],
+      "supportedQualities": [
+        "1080p",
+        "720p",
+        "480p"
+      ],
+      "supportsCustomBaseUrl": true
+    },
+    {
+      "id": "voir-anime",
+      "name": "VoirAnime",
+      "version": "1.3.0",
+      "apiVersion": 1,
+      "kind": "source",
+      "format": "python",
+      "lang": "fr",
+      "baseUrl": "https://voiranime.cx",
+      "domains": [
+        "voiranime.cx",
+        "voir-anime.to",
+        "voiranime.to",
+        "voiranime.io",
+        "voiranime.homes"
+      ],
+      "description": "Catalogue anime VF/VOSTFR sur VoirAnime.",
+      "author": "AnimeLab",
+      "sha256": "a7002ccdd2338edb5b8a53e490d20a7d23d4d7a7cbfc02558eec2f2245501da4",
+      "signature": "O5p5I/147V778RPcpVMUp8cV6xO1D3cZaSoJ/+mcS2zBgNii8XoJuRjnow807PgflsJM8TKc6QFBUofs8/cDAg==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/sources/voir-anime-1.3.0.zip",
+      "iconUrl": "https://voiranime.cx/wp-content/uploads/fbrfg/apple-touch-icon.png",
+      "proxyImages": true,
+      "mediaDomains": [
+        "voembed.net"
+      ],
+      "supportedVoices": [
+        "VOSTFR",
+        "VF"
+      ],
+      "supportedServers": [
+        "myTV",
+        "VOE",
+        "Streamtape",
+        "FHD1",
+        "MOON"
+      ],
+      "supportedQualities": [
+        "1080p",
+        "720p",
+        "480p",
+        "360p"
+      ],
+      "supportsCustomBaseUrl": true
+    },
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "version": "1.2.0",
+      "apiVersion": 1,
+      "kind": "source",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "https://www.youtube.com",
+      "domains": [
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+        "youtu.be",
+        "youtube-nocookie.com"
+      ],
+      "description": "Full YouTube source (InnerTube + yt-dlp fallback): fast search, direct links (videos, Shorts, live, playlists, @handles), discovery feeds, and multi-quality streaming/download with subtitles.",
+      "author": "AnimeLab",
+      "sha256": "4fe475402b37da19b6986d212326b943475d836cc9f6d08f32ea454410955f6a",
+      "signature": "zFCrmvWlpobVd6ohWj7HhSjbQEhkuhOfKQ7Pmap4gbDlQdoii4IJTNptiJysPCPRUP2gRgqUrIo9zltz2goBBw==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/sources/youtube-1.2.0.zip",
+      "iconUrl": "https://www.google.com/s2/favicons?domain=youtube.com&sz=64",
+      "proxyImages": false,
+      "supportedVoices": [],
+      "supportedServers": [
+        "YouTube"
+      ],
+      "supportedQualities": [
+        "2160p",
+        "1440p",
+        "1080p",
+        "720p",
+        "480p",
+        "360p"
+      ],
+      "supportsCustomBaseUrl": false,
+      "capabilities": {
+        "search": true,
+        "detail": true,
+        "latest": true,
+        "popular": true,
+        "catalogue": false,
+        "featured": false,
+        "multi_tags": false
+      }
+    },
+    {
+      "id": "doodstream",
+      "name": "Doodstream",
+      "version": "1.1.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "doodstream.com",
+        "dood.to",
+        "dood.so",
+        "dood.cx",
+        "dood.la",
+        "dood.watch",
+        "dood.ws",
+        "dood.re",
+        "dood.pm",
+        "ds2play",
+        "doods.pro",
+        "playmogo.com",
+        "trakx.lol"
+      ],
+      "description": "Extracteur vidéo intégré pour Doodstream.",
+      "author": "AnimeLab",
+      "sha256": "23e5c3912f90460199bb09c5f18c412dfffcf8d3b89679d90d73805d9d18223a",
+      "signature": "xmM831FiJjWhtt1EIS0Jh6q3oWuLQ5nODKegagAJ6oBjs77alk/udaJLQxLInNBW2MPg+bWqi/fgRroXFxk9Bg==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/doodstream-1.1.0.zip"
+    },
+    {
+      "id": "filemoon",
+      "name": "Filemoon",
+      "version": "1.2.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "filemoon.sx",
+        "filemoon.to",
+        "filemoon.in",
+        "moonplayer",
+        "byse",
+        "gn1r5n",
+        "weneverbeenfree"
+      ],
+      "description": "Extracteur vidéo intégré pour Filemoon.",
+      "author": "AnimeLab",
+      "sha256": "23d31ed15a8629b4ab45f520ca3e2b22dbd0330d2f7d55bcb05b9fde647912c3",
+      "signature": "zCDoE53hAwhGYPtLKYYd/wVrvjBiIMDM5t5+iSMJWV7HxX2h7DaAkU/4cm3JuR0mqfHgIGOHk6+MS/TEfkIxAQ==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/filemoon-1.2.0.zip"
+    },
+    {
+      "id": "kwik",
+      "name": "Kwik",
+      "version": "1.2.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "kwik.cx",
+        "kwik.si",
+        "kwik.sh",
+        "kwik.link",
+        "pahe.win",
+        "owocdn.top",
+        "uwucdn.top",
+        "nextcdn.org"
+      ],
+      "description": "Extracteur vidéo intégré pour Kwik.",
+      "author": "AnimeLab",
+      "sha256": "3dcd6dd1cb90e114d4c69d2e79d41479c2f5fd8fd38b2658d610fc25376bbc3b",
+      "signature": "Jz74QzT5BZ/Kj39L5i9dwqWsrO5UZBxBU4BSnoQ9LliGc/xczx8Lxg8AbLBY/YYugUSb2j2hu+H3BHUvaQC3AQ==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/kwik-1.2.0.zip"
+    },
+    {
+      "id": "lulustream",
+      "name": "Lulustream",
+      "version": "1.2.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "lulustream.com",
+        "luluvdo.com",
+        "lplaygo.com",
+        "luplaylu.com",
+        "lulu.st",
+        "tnmr.org",
+        "cdn-tnmr.org"
+      ],
+      "description": "Extracteur vidéo intégré pour Lulustream.",
+      "author": "AnimeLab",
+      "sha256": "293d6b9b1286e964898b01329b45bbee712535197731f9031987c0784ac7f55f",
+      "signature": "m/dpn2qx4L9qQWgORdQxPxn9efDDy1H/1cXE5mrF/qT7APWKefLb5ebQXKhkBostPjx+A1kmPLP9AUBOE7gvDg==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/lulustream-1.2.0.zip"
+    },
+    {
+      "id": "mailru",
+      "name": "MailRu",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "my.mail.ru",
+        "mail.ru"
+      ],
+      "description": "Extracteur vidéo intégré pour MailRu.",
+      "author": "AnimeLab",
+      "sha256": "245fb8e2bde38b3efbc0519b8d15e5615051254f25f767326302bfaf731373e2",
+      "signature": "qkzJdmkNjqS1QvDkQkPBFqWOUjWepdaJerzUArLzGoHJnRDwHVp2cB10OOUehwkGc6um0Vg0q68/yifYiAIyCw==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/mailru-1.0.0.zip"
+    },
+    {
+      "id": "mp4upload",
+      "name": "Mp4upload",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "mp4upload.com"
+      ],
+      "description": "Extracteur vidéo intégré pour Mp4upload.",
+      "author": "AnimeLab",
+      "sha256": "1aa3f4a3667327b35a106425ae11e08fd101b75fd7e4128ba9d24a1e85fbb753",
+      "signature": "J25uvyffP8kxvZHxmnV5MVUeaLJ6QPUv30r12a6dukCqfXGv5Z7PZ1kYhKB+MPjIMymASrpPkCKEg6wqSfSOCA==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/mp4upload-1.0.0.zip"
+    },
+    {
+      "id": "sendvid",
+      "name": "Sendvid",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "sendvid.com"
+      ],
+      "description": "Extracteur vidéo intégré pour Sendvid.",
+      "author": "AnimeLab",
+      "sha256": "c9487455d25addb9e1af96ae431a3fc88bd63467359cc3179053bb10e6419909",
+      "signature": "o5Qnzla+4wKMDTJ2gwBec60tdsJ6GjkV4WPFsdeK89THuYpeytiyLJw1dhOleF18OOBBOEvoBygsYQV60odYCQ==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/sendvid-1.0.0.zip"
+    },
+    {
+      "id": "sibnet",
+      "name": "Sibnet",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "sibnet.ru",
+        "video.sibnet.ru",
+        "dv.sibnet.ru"
+      ],
+      "description": "Extracteur vidéo intégré pour Sibnet.",
+      "author": "AnimeLab",
+      "sha256": "b9c9b95a9b47f21a2327f178d0e1365a7b207797675662125974120b64e533b7",
+      "signature": "sebJtaQVWUR6BhD+EZ+eXyiWeJ/gEubZxvrwec6OsGvxt8XeZOd0Zq9xxWslXlbBwgSpJPJlVAQyCUDVBIhMCw==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/sibnet-1.0.0.zip"
+    },
+    {
+      "id": "streamtape",
+      "name": "Streamtape",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "streamtape.com",
+        "tapecontent.net",
+        "streamta.pe",
+        "stape"
+      ],
+      "description": "Extracteur vidéo intégré pour Streamtape.",
+      "author": "AnimeLab",
+      "sha256": "37b8111b4c0c9338e12a19e2060271dc934220139c9359edb1d3667963db20af",
+      "signature": "RzmExvS4WdGiMk1DrQdXFsuZ82A4T/pZVWX+ivOO4cKoo5zCyc49Ye2tgwRq4VqlwQJPgZP46GG0KkPnkio+BA==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/streamtape-1.0.0.zip"
+    },
+    {
+      "id": "uqload",
+      "name": "Uqload",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "uqload.is",
+        "uqload.to",
+        "uqload.com",
+        "uqload.co",
+        "uqload.ws",
+        "uqload.net",
+        "uqload.vc",
+        "uqload.bz",
+        "uqload.cx"
+      ],
+      "description": "Extracteur vidéo intégré pour Uqload.",
+      "author": "AnimeLab",
+      "sha256": "7bbc3d19af74d8001ceecd125f483589350b3036aa22a3a52b2720a6fa998eed",
+      "signature": "jDH142SqHBYMeVvLhyPPrz4hclMVDelquhnHNXOCuiun9Cxc85znC8uXMh+VEn3Sxs0a0XHyTPubJW9LJ960Dw==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/uqload-1.0.0.zip"
+    },
+    {
+      "id": "vidara",
+      "name": "Vidara",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "vidara.to",
+        "vidara.so",
+        "ogbnequ.store",
+        "97bf1.com"
+      ],
+      "description": "Extracteur vidéo natif Vidara (vidara.to / ogbnequ.store).",
+      "author": "AnimeLab",
+      "sha256": "c1da86d4823180cfbde29fdea558b9aff53f401dc53db207260870d131dded5b",
+      "signature": "++LVfbSW4ymxh4BnFzICJgi3oTlIcedbZrNl6zMgfUQg2jv9vqgqZzA4nmYI/0Z92F8OZVoSG1V535CfxsIpDA==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/vidara-1.0.0.zip"
+    },
+    {
+      "id": "vidmoly",
+      "name": "Vidmoly",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "ansembed",
+        "vidmoly",
+        "voembed",
+        "vmeas",
+        "vmpx"
+      ],
+      "description": "Extracteur vidéo intégré pour Vidmoly.",
+      "author": "AnimeLab",
+      "sha256": "56d1390faee856022dee42081c8e4fa7f8fafd6f1c2019488e4e48b7bf93da26",
+      "signature": "VgpK4o/QTiCx/iPY4WlkmH1VV+vrW6w1wfyJHvkN8vCNKlOkBFHNJDCYRdwoaP39iAJEUI7KgruR431JBqQsCw==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/vidmoly-1.0.0.zip"
+    },
+    {
+      "id": "voe",
+      "name": "VOE",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "voe.sx",
+        "johnfullwonder",
+        "voe-un-block",
+        "repackers",
+        "roberttranspiration",
+        "audaciousdefaulthouse",
+        "maxfinishsubsequent"
+      ],
+      "description": "Extracteur vidéo intégré pour VOE.",
+      "author": "AnimeLab",
+      "sha256": "219199329b68ae97e57548cd7a06d9264c06c2176d11fcc33bbeef23e804f1b5",
+      "signature": "fBe0bdXx3trCjI6rYmUdhb747/5UV2RyLk9o9cDt26acC9QYXnL+6otCw3nNNo6m7820rgOYQjFSqljvmkYfDw==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/voe-1.0.0.zip"
+    },
+    {
+      "id": "youtube-extractor",
+      "name": "YouTube Extractor",
+      "version": "1.2.0",
+      "apiVersion": 1,
+      "kind": "extractor",
+      "format": "python",
+      "lang": "all",
+      "baseUrl": "",
+      "domains": [
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+        "youtu.be",
+        "youtube-nocookie.com",
+        "www.youtube-nocookie.com"
+      ],
+      "description": "Full YouTube video, Shorts, live stream, and Music extractor (multi-quality, DASH audio/video, subtitles, auto-captions) powered by yt-dlp with AnimeLab session cookies & JS runtime detection.",
+      "author": "AnimeLab",
+      "sha256": "adb7adce2ac468641599730252be571e04d8dc12c1f507abe14a3fc22197cea4",
+      "signature": "/lcVNSX/mPkIwp3jo1R0RHR1kq6VxpNRhiQq+GAWNBWBfHQCLJIM9i1vfQ8oBg5pYy1HJ+UbpW2KCXxpZ9+lAg==",
+      "downloadUrl": "https://raw.githubusercontent.com/loeuf237/animelab-sources/repo/packages/extractors/youtube-extractor-1.2.0.zip"
+    }
+  ],
+  "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAxfVHkmX4qLfmiul2zzxRDByiF1XStSEE4wgpUMLh32Y=\n-----END PUBLIC KEY-----\n"
+}
