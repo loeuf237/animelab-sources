@@ -3,6 +3,7 @@ import asyncio
 from animelab.services.app.background import spawn
 import json
 import logging
+import os
 import re
 import time
 from typing import Any, List, Optional, Dict
@@ -17,20 +18,74 @@ from animelab.services.network.proxy import proxy_service
 from animelab.services.extractors.unpacking import try_unpack
 from animelab.services.subtitles.service import normalize_subtitles
 from animelab.security.policy import is_safe_url
-from animelab.services.extractors.lulustream import (
-    LULU_DEFAULT_ACCEPT_LANGUAGE,
-    effective_embed_headers,
-    is_lulu_url,
-    lulu_master_fallback_url,
-    parse_lulu_master_variants,
-    parse_lulu_sources,
-)
 from animelab.services.media.hls import (
+    parse_hls_master,
     parse_hls_master_full,
     resolve_hls_uri,
     select_hls_variant,
     variants_to_quality_map,
 )
+
+LULU_DEFAULT_ACCEPT_LANGUAGE = "fr-FR,fr;q=0.9,en;q=0.7"
+_LULU_HOST_HINTS = ("lulustream.", "luluvdo.", "luluvid.", "lulu.st", "lplaygo.", "luplaylu.")
+_LULU_FILE_RE = re.compile(r"""file\s*:\s*["']([^"']+\.(?:m3u8|mp4)[^"']*)["']""", re.IGNORECASE)
+_LULU_LANG_URLSET_RE = re.compile(r",lang/[a-z]{2,3}/[^/,]+,")
+
+
+def is_lulu_url(url: str) -> bool:
+    host = (urlparse(url or "").hostname or "").lower()
+    return bool(host) and any(h in host + "." or h in host for h in _LULU_HOST_HINTS)
+
+
+def effective_embed_headers(embed_url: str, final_url: str = "", accept_language: Optional[str] = None) -> Dict[str, str]:
+    target = final_url or embed_url
+    parsed = urlparse(target or "")
+    origin = f"{parsed.scheme}://{parsed.netloc}/" if parsed.scheme and parsed.netloc else "https://lulustream.com/"
+    ua = source_http.default_user_agent
+    try:
+        if target:
+            state = source_http.state(target)
+            ua = source_http._effective_user_agent(state) or source_http.default_user_agent
+    except Exception:
+        pass
+    headers = {"Referer": origin, "User-Agent": ua}
+    lang = accept_language if accept_language is not None else LULU_DEFAULT_ACCEPT_LANGUAGE
+    if lang:
+        headers["Accept-Language"] = lang
+    return headers
+
+
+def parse_lulu_sources(html: str) -> List[str]:
+    source = try_unpack(html or "")
+    urls: List[str] = []
+    for text in (source, html or ""):
+        for m in _LULU_FILE_RE.finditer(text):
+            u = m.group(1).replace("\\u0026", "&").replace("\\/", "/").replace("&amp;", "&")
+            if u.startswith("//"):
+                u = "https:" + u
+            if u.startswith("http") and u not in urls:
+                urls.append(u)
+    urls.sort(key=lambda u: 0 if ".m3u8" in u.lower() else 1)
+    return urls
+
+
+def lulu_master_fallback_url(master_url: str) -> str:
+    stripped = _LULU_LANG_URLSET_RE.sub(",", master_url or "", count=1)
+    return stripped if stripped != master_url else ""
+
+
+def parse_lulu_master_variants(
+    text: str,
+    master_url: str,
+    preferred_quality: Optional[str] = None,
+):
+    variants, subtitles = parse_hls_master(text, master_url)
+    if not variants:
+        return master_url, preferred_quality or "HD", {}, subtitles
+    chosen = select_hls_variant(variants, preferred_quality=preferred_quality)
+    qualities_map = variants_to_quality_map(variants)
+    assert chosen is not None
+    return chosen.url, chosen.label, qualities_map, subtitles
 
 logger = logging.getLogger("animelab.scraping")
 
@@ -41,7 +96,7 @@ CLEAN_TITLE_PATTERN = re.compile(r"(?i)\s*\((VF|VOSTFR|VF\+VOSTFR|VF\s*/\s*VOSTF
 
 class ScrapingService:
     def __init__(self, *, lazy: bool = False):
-        self.base_url = settings.BASE_URL
+        self.base_url = os.getenv("ANIMAN_BASE_URL", "https://w16.french-manga.net")
         self.latest_cache: List[AnimeResult] = []
         self.last_cache_time: float = 0.0
         self.is_refreshing: bool = False
@@ -1157,6 +1212,36 @@ class Plugin(SourcePlugin):
         if fn is not None:
             return await fn(url)
         return []
+
+    async def resolve_episode_stream(
+        self,
+        url: str,
+        preferred_server: Optional[str] = None,
+        preferred_quality: Optional[str] = None,
+        for_playback: bool = False,
+        **kwargs,
+    ) -> Dict[str, Any]:
+        fn = getattr(self._impl, "resolve_episode_stream", None)
+        if fn is not None:
+            return await fn(
+                url,
+                preferred_quality=preferred_quality if (preferred_quality and preferred_quality != "auto") else None,
+                for_playback=for_playback,
+            )
+        return await asyncio.to_thread(self._impl.extract_download_info, url)
+
+    def get_stream_headers(self, url: str) -> Dict[str, str]:
+        low = (url or "").lower()
+        if "vidzy." in low:
+            return {"Referer": "https://vidzy.org/", "Origin": "https://vidzy.org"}
+        return {}
+
+    def get_allowed_domains(self) -> set[str]:
+        host = (urlparse(self.base_url).hostname or "").lower()
+        domains = {"french-manga.net", "w16.french-manga.net", "vidzy.org", "vidzy.live"}
+        if host:
+            domains.add(host)
+        return domains
 
     def __getattr__(self, name: str):
         return getattr(self._impl, name)

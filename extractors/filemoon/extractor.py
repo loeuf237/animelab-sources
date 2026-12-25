@@ -1,10 +1,10 @@
 from animelab.services.network.http import VerificationRequired
 import logging
+import os
 import re
 from typing import Dict, Optional
 from urllib.parse import urlparse
 
-from animelab.core.config import settings
 from animelab.sdk import ExtractorPlugin, ExtractorResult
 from animelab.services.extractors.unpacking import try_unpack
 
@@ -32,7 +32,7 @@ class FilemoonExtractor(ExtractorPlugin):
         headers = super().get_headers(url)
         u = url.lower()
         if "gn1r5n" in u or "byse" in u or "weneverbeenfree" in u:
-            va_base = settings.VOIR_ANIME_URL.rstrip("/")
+            va_base = os.getenv("ANIMAN_VOIR_ANIME_URL", "https://voiranime.cx").rstrip("/")
             headers["X-Embed-Origin"] = urlparse(va_base).hostname or "voiranime.cx"
             headers["X-Embed-Referer"] = va_base + "/"
         return headers

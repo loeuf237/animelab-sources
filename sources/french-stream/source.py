@@ -5,6 +5,7 @@ import asyncio
 import inspect
 import json
 import logging
+import os
 import re
 import time
 from typing import Any, Dict, List, Optional
@@ -18,8 +19,20 @@ from animelab.models.anime import AnimeDetail, AnimeResult, Episode
 from animelab.security.policy import is_safe_url
 from animelab.services.app.background import spawn
 from animelab.services.extractors import extractor_registry
-from animelab.services.sources.french_manga import scraping_service
 from animelab.services.network.http import VerificationRequired, source_http
+
+_DEFAULT_FRENCH_STREAM_URL = os.getenv("ANIMAN_FRENCH_STREAM_URL", "https://fs2.site")
+_DEFAULT_FRENCH_STREAM_PORTAL_URL = os.getenv("ANIMAN_FRENCH_STREAM_PORTAL_URL", "https://fstream.net")
+_DEFAULT_FRENCH_STREAM_BACKUPS = ("https://fs2.site", "https://fs016.lol", "https://french-stream.net", "https://fstream.net")
+
+
+def _active_french_manga():
+    try:
+        from animelab.services.sources.plugins import native_plugin_manager
+
+        return native_plugin_manager.get_source_by_id("french-manga")
+    except Exception:
+        return None
 
 logger = logging.getLogger("animelab.french_stream")
 
@@ -67,9 +80,9 @@ def is_french_stream_host(host: Optional[str]) -> bool:
 def _configured_hosts() -> set[str]:
     hosts: set[str] = set()
     for candidate in (
-        settings.FRENCH_STREAM_URL,
-        settings.FRENCH_STREAM_PORTAL_URL,
-        *getattr(settings, "FRENCH_STREAM_BACKUP_URLS", ()),
+        _DEFAULT_FRENCH_STREAM_URL,
+        _DEFAULT_FRENCH_STREAM_PORTAL_URL,
+        *_DEFAULT_FRENCH_STREAM_BACKUPS,
     ):
         host = (urlparse(candidate).hostname or "").lower()
         if host:
@@ -180,7 +193,7 @@ def normalize_french_stream_url(url: str, base_url: Optional[str] = None) -> str
     host = (parsed.hostname or "").lower()
     if parsed.scheme not in ("http", "https") or not is_french_stream_host(host):
         return url
-    target = urlparse((base_url or settings.FRENCH_STREAM_URL).rstrip("/"))
+    target = urlparse((base_url or _DEFAULT_FRENCH_STREAM_URL).rstrip("/"))
     if not target.scheme or not target.netloc:
         return url
     # Do not rewrite fstream.net portal root unless targeting an actual item path.
@@ -193,8 +206,8 @@ class FrenchStreamService:
     """Scraper and stream resolver for French-Stream (`fstream.net` -> `fs*.lol`)."""
 
     def __init__(self, *, lazy: bool = False) -> None:
-        self.base_url: str = settings.FRENCH_STREAM_URL.rstrip("/")
-        self.portal_url: str = settings.FRENCH_STREAM_PORTAL_URL.rstrip("/")
+        self.base_url: str = _DEFAULT_FRENCH_STREAM_URL.rstrip("/")
+        self.portal_url: str = _DEFAULT_FRENCH_STREAM_PORTAL_URL.rstrip("/")
         self.lang: str = "fr"
         self._known_hosts: set[str] = set(_STATIC_HOSTS) | _configured_hosts()
         self.latest_cache: List[AnimeResult] = []
@@ -535,7 +548,11 @@ class FrenchStreamService:
                 nid = str(el.get("data-newsid") or el.get("data-news-id") or "").strip()
                 if nid.isdigit():
                     return nid
-        return scraping_service.extract_news_id(url, soup)
+        fm = _active_french_manga()
+        if fm is not None and hasattr(fm, "extract_news_id"):
+            return fm.extract_news_id(url, soup)
+        m = _NEWSID_RE.search(str(soup)) or _URL_ID_RE.search(url or "")
+        return m.group(1) if m else ""
 
     def _extract_json_ld(self, soup: BeautifulSoup) -> Dict[str, Any]:
         for script in soup.select("script[type='application/ld+json']"):
@@ -871,7 +888,10 @@ class FrenchStreamService:
             )
         if episodes:
             return episodes
-        return scraping_service.parse_episodes_from_dom(soup)
+        fm = _active_french_manga()
+        if fm is not None and hasattr(fm, "parse_episodes_from_dom"):
+            return fm.parse_episodes_from_dom(soup)
+        return []
 
     # -------------------------------------------------------------------------
     # Video resolution
@@ -881,12 +901,9 @@ class FrenchStreamService:
         self, url: str, preferred_quality: Optional[str] = None
     ) -> Dict[str, Any]:
         """Synchronously resolve a Vidzy / Luluvdo URL via the active Vidzy extractor."""
-        try:
-            from animelab.services.sources.plugins import native_plugin_manager
-
-            active_fm = native_plugin_manager.get_source_by_id("french-manga") or scraping_service
-        except Exception:
-            active_fm = scraping_service
+        active_fm = _active_french_manga()
+        if active_fm is None or not hasattr(active_fm, "extract_download_info"):
+            return {}
         fn = active_fm.extract_download_info
         if "preferred_quality" in inspect.signature(fn).parameters:
             return fn(url, preferred_quality=preferred_quality)
@@ -1000,6 +1017,32 @@ class Plugin(SourcePlugin):
         if fn is not None:
             return await fn(url)
         return []
+
+    async def resolve_episode_stream(
+        self,
+        url: str,
+        preferred_server: Optional[str] = None,
+        preferred_quality: Optional[str] = None,
+        for_playback: bool = False,
+        **kwargs,
+    ) -> Dict[str, Any]:
+        return await self._impl.resolve_episode_stream(
+            url,
+            preferred_quality=preferred_quality if (preferred_quality and preferred_quality != "auto") else None,
+            for_playback=for_playback,
+        )
+
+    def get_stream_headers(self, url: str) -> Dict[str, str]:
+        low = (url or "").lower()
+        if "vidzy." in low:
+            return {"Referer": "https://vidzy.org/", "Origin": "https://vidzy.org"}
+        return {}
+
+    def matches_url(self, url: str) -> bool:
+        return is_french_stream_url(url)
+
+    def normalize_url(self, url: str) -> str:
+        return normalize_french_stream_url(url, base_url=self.base_url)
 
     def __getattr__(self, name: str):
         return getattr(self._impl, name)

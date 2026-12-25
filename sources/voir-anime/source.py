@@ -5,6 +5,7 @@ from animelab.services.app.background import spawn
 import base64
 import json
 import logging
+import os
 import re
 import time
 import urllib.parse
@@ -31,6 +32,10 @@ LEGACY_VOIRANIME_HOSTS = frozenset({
 })
 
 
+_DEFAULT_VOIR_ANIME_URL = os.getenv("ANIMAN_VOIR_ANIME_URL", "https://voiranime.cx")
+_DEFAULT_VOIRANIME_SERVER = os.getenv("ANIMAN_VOIRANIME_DEFAULT_SERVER", "auto")
+
+
 def normalize_voiranime_url(url: str, base_url: Optional[str] = None) -> str:
     """Rewrite deprecated voir-anime.to / voiranime.to URLs to the active VoirAnime host."""
     if not url or not isinstance(url, str):
@@ -43,7 +48,7 @@ def normalize_voiranime_url(url: str, base_url: Optional[str] = None) -> str:
     host = (parsed.hostname or "").lower()
     if parsed.scheme not in ("http", "https") or host not in LEGACY_VOIRANIME_HOSTS:
         return url
-    target = urlparse((base_url or settings.VOIR_ANIME_URL).rstrip("/"))
+    target = urlparse((base_url or _DEFAULT_VOIR_ANIME_URL).rstrip("/"))
     if not target.scheme or not target.netloc:
         return url
     return urllib.parse.urlunparse(parsed._replace(scheme=target.scheme, netloc=target.netloc))
@@ -51,8 +56,8 @@ def normalize_voiranime_url(url: str, base_url: Optional[str] = None) -> str:
 
 class VoirAnimeScrapingService:
     def __init__(self, *, lazy: bool = False):
-        self.base_url = settings.VOIR_ANIME_URL
-        self.default_server = settings.VOIRANIME_DEFAULT_SERVER
+        self.base_url = _DEFAULT_VOIR_ANIME_URL
+        self.default_server = _DEFAULT_VOIRANIME_SERVER
         self.latest_cache: List[AnimeResult] = []
         self.last_cache_time: float = 0.0
         self.is_refreshing: bool = False
@@ -1577,6 +1582,46 @@ class Plugin(SourcePlugin):
         if fn is not None:
             return await fn(url)
         return []
+
+    async def resolve_episode_stream(
+        self,
+        url: str,
+        preferred_server: Optional[str] = None,
+        preferred_quality: Optional[str] = None,
+        for_playback: bool = False,
+        quality_strategy: Optional[str] = None,
+        **kwargs,
+    ) -> Dict[str, Any]:
+        pref_srv = preferred_server if (preferred_server and preferred_server != "auto") else None
+        pref_q = preferred_quality if (preferred_quality and preferred_quality != "auto") else None
+        if not quality_strategy:
+            try:
+                from animelab.services.sources.settings import source_settings_service
+                va_settings = source_settings_service.get_source_settings("voir-anime")
+                quality_strategy = va_settings.get("quality_strategy", "highest")
+            except Exception:
+                quality_strategy = "highest"
+        if not pref_srv and not for_playback:
+            pref_srv = getattr(self._impl, "default_server", None)
+            if pref_srv == "auto":
+                pref_srv = None
+        return await asyncio.to_thread(
+            self._impl.extract_download_info,
+            url,
+            preferred_server=pref_srv,
+            preferred_quality=pref_q,
+            quality_strategy=quality_strategy,
+        )
+
+    def normalize_url(self, url: str) -> str:
+        return normalize_voiranime_url(url, base_url=self.base_url)
+
+    def get_allowed_domains(self) -> set[str]:
+        host = (urlparse(self.base_url).hostname or "").lower()
+        domains = {"voiranime.cx", "voir-anime.to", "voiranime.to", "voiranime.io", "voiranime.homes", "voembed.net"}
+        if host:
+            domains.add(host)
+        return domains
 
     def __getattr__(self, name: str):
         return getattr(self._impl, name)

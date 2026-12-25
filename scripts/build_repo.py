@@ -197,24 +197,35 @@ def _cmd_build(catalog_dir: Path, out_dir: Path, base_url: str, sign_key_path: P
         signature = _sign_hex_digest(digest, priv_key) if priv_key is not None else ""
         dl_url = f"{clean_base}/{rel_pkg}" if clean_base else rel_pkg
 
-        entries.append(
-            {
-                "id": pid,
-                "name": clean_manifest.get("name", pid),
-                "version": version,
-                "apiVersion": int(clean_manifest["apiVersion"]),  # type: ignore[arg-type]
-                "kind": expected_kind,
-                "format": clean_manifest.get("format", "python"),
-                "lang": clean_manifest.get("lang", "fr"),
-                "baseUrl": clean_manifest.get("baseUrl", ""),
-                "domains": list(clean_manifest.get("domains") or []),  # type: ignore[call-overload]
-                "description": clean_manifest.get("description", ""),
-                "author": clean_manifest.get("author", "AnimeLab"),
-                "sha256": digest,
-                "signature": signature,
-                "downloadUrl": dl_url,
-            }
-        )
+        entry_obj: dict[str, object] = {
+            "id": pid,
+            "name": clean_manifest.get("name", pid),
+            "version": version,
+            "apiVersion": int(clean_manifest["apiVersion"]),  # type: ignore[arg-type]
+            "kind": expected_kind,
+            "format": clean_manifest.get("format", "python"),
+            "lang": clean_manifest.get("lang", "fr"),
+            "baseUrl": clean_manifest.get("baseUrl", ""),
+            "domains": list(clean_manifest.get("domains") or []),  # type: ignore[call-overload]
+            "description": clean_manifest.get("description", ""),
+            "author": clean_manifest.get("author", "AnimeLab"),
+            "sha256": digest,
+            "signature": signature,
+            "downloadUrl": dl_url,
+        }
+        for optional_key in (
+            "iconUrl",
+            "proxyImages",
+            "mediaDomains",
+            "supportedVoices",
+            "supportedServers",
+            "supportedQualities",
+            "supportsCustomBaseUrl",
+            "capabilities",
+        ):
+            if optional_key in clean_manifest:
+                entry_obj[optional_key] = clean_manifest[optional_key]
+        entries.append(entry_obj)
 
     index_payload: dict[str, object] = {
         "schemaVersion": 1,

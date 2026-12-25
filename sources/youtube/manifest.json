@@ -1,12 +1,14 @@
 {
   "id": "youtube",
   "name": "YouTube",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "apiVersion": 1,
   "kind": "source",
   "format": "python",
   "lang": "all",
   "baseUrl": "https://www.youtube.com",
+  "iconUrl": "https://www.google.com/s2/favicons?domain=youtube.com&sz=64",
+  "proxyImages": false,
   "domains": [
     "youtube.com",
     "www.youtube.com",
@@ -15,6 +17,10 @@
     "youtu.be",
     "youtube-nocookie.com"
   ],
+  "supportedVoices": [],
+  "supportedServers": ["YouTube"],
+  "supportedQualities": ["2160p", "1440p", "1080p", "720p", "480p", "360p"],
+  "supportsCustomBaseUrl": false,
   "description": "Full YouTube source (InnerTube + yt-dlp fallback): fast search, direct links (videos, Shorts, live, playlists, @handles), discovery feeds, and multi-quality streaming/download with subtitles.",
   "author": "AnimeLab",
   "homepage": "https://www.youtube.com",

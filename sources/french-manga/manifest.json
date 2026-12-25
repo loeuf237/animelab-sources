@@ -1,15 +1,26 @@
 {
   "id": "french-manga",
   "name": "French-Manga",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apiVersion": 1,
   "kind": "source",
   "format": "python",
   "lang": "fr",
   "baseUrl": "https://w16.french-manga.net",
+  "iconUrl": "https://w16.french-manga.net/favicon.ico",
+  "proxyImages": true,
   "domains": [
-    "french-manga.net"
+    "french-manga.net",
+    "w16.french-manga.net"
   ],
+  "mediaDomains": [
+    "vidzy.org",
+    "vidzy.live"
+  ],
+  "supportedVoices": ["VOSTFR", "VF"],
+  "supportedServers": ["Lulustream", "Vidara", "Vidzy"],
+  "supportedQualities": ["1080p", "720p", "480p"],
+  "supportsCustomBaseUrl": true,
   "description": "Catalogue streaming et téléchargement VF/VOSTFR sur French-Manga.",
   "author": "AnimeLab",
   "entry": "source.py"

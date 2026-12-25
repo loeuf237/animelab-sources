@@ -3,6 +3,7 @@ import asyncio
 from animelab.services.app.background import spawn
 import json
 import logging
+import os
 import re
 import time
 from typing import List, Dict, Any, Optional
@@ -21,9 +22,9 @@ logger = logging.getLogger("animelab.animepahe")
 
 class AnimepaheService:
     def __init__(self, *, lazy: bool = False):
-        self.base_url = settings.ANIMEPAHE_URL.rstrip("/")
-        self.backup_urls = [u.rstrip("/") for u in settings.ANIMEPAHE_BACKUP_URLS]
-        self.cookie = settings.ANIMEPAHE_COOKIE
+        self.base_url = os.getenv("ANIMAN_ANIMEPAHE_URL", "https://animepahe.pw").rstrip("/")
+        self.backup_urls = ["https://animepahe.pw", "https://animepahe.com", "https://animepahe.org"]
+        self.cookie = os.getenv("ANIMAN_ANIMEPAHE_COOKIE", "")
         self.latest_cache: List[AnimeResult] = []
         self.last_cache_time: float = 0.0
         self.is_refreshing: bool = False
@@ -744,6 +745,67 @@ class Plugin(SourcePlugin):
         if fn is not None:
             return await fn(url)
         return []
+
+    async def resolve_episode_stream(
+        self,
+        url: str,
+        preferred_server: Optional[str] = None,
+        preferred_quality: Optional[str] = None,
+        for_playback: bool = False,
+        **kwargs,
+    ) -> Dict[str, Any]:
+        pref_srv = preferred_server if (preferred_server and preferred_server != "auto") else None
+        pref_q = preferred_quality if (preferred_quality and preferred_quality != "auto") else None
+        kwik_source_url = url
+        qualities_dict: Dict[str, str] = {}
+        selected_quality = pref_q or "HD"
+        video_url = ""
+
+        if ("kwik." in url or "pahe." in url) and (
+            "/e/" in url or "/f/" in url or "/d/" in url or "pahe.win" in url
+        ):
+            video_url = await self._impl.extract_kwik_stream(url) or ""
+        elif pref_srv and ("kwik." in pref_srv or "pahe." in pref_srv):
+            kwik_source_url = pref_srv
+            video_url = await self._impl.extract_kwik_stream(pref_srv) or ""
+        else:
+            sources = await self._impl.get_episode_sources(url)
+            target_src = None
+            for s in sources:
+                q_label = s.get("name") or f"{s.get('quality', 'HD')} ({s.get('audio', 'sub')})"
+                kwik_link = s.get("url", "")
+                if kwik_link:
+                    qualities_dict[q_label] = kwik_link
+                if pref_q and (pref_q.lower() in q_label.lower() or pref_q.lower() in str(s.get("quality", "")).lower()):
+                    if not target_src:
+                        target_src = s
+            if not target_src and sources:
+                target_src = sources[0]
+            if target_src and target_src.get("url"):
+                selected_quality = target_src.get("name") or target_src.get("quality", "HD")
+                kwik_source_url = target_src["url"]
+                video_url = await self._impl.extract_kwik_stream(kwik_source_url) or ""
+
+        if not video_url:
+            return {}
+        return {
+            "videoUrl": video_url,
+            "serverType": "kwik",
+            "selectedQuality": selected_quality,
+            "videoQualities": json.dumps(qualities_dict),
+            "headers": self._impl.kwik_headers_for_url(kwik_source_url),
+        }
+
+    def get_stream_headers(self, url: str) -> Dict[str, str]:
+        return dict(self._impl.kwik_headers_for_url(url))
+
+    def get_allowed_domains(self) -> set[str]:
+        return {
+            "animepahe.pw", "animepahe.com", "animepahe.org", "animepahe.ru", "animepahe.si", "animepahe.su",
+            "i.animepahe.ru", "i.animepahe.com", "i.animepahe.pw", "i.animepahe.org", "i.animepahe.si",
+            "kwik.cx", "kwik.si", "kwik.link", "kwik.top", "pahe.win", "owocdn.top", "uwucdn.top",
+            "nextcdn.org", "kwikcdn.com",
+        }
 
     def __getattr__(self, name: str):
         return getattr(self._impl, name)

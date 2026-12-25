@@ -165,6 +165,18 @@ class LulustreamExtractor(ExtractorPlugin):
             logger.debug("Lulustream extraction failed for %s: %s", url, e)
             return None
 
+    def is_cdn_url(self, url: str) -> bool:
+        return is_lulu_cdn_url(url)
+
+    def get_stream_headers(self, url: str) -> Dict[str, str]:
+        if is_lulu_cdn_url(url) or is_lulu_url(url):
+            return {
+                "Referer": "https://lulustream.com/",
+                "Origin": "https://lulustream.com",
+                "Accept-Language": LULU_DEFAULT_ACCEPT_LANGUAGE,
+            }
+        return {}
+
 
 Plugin = LulustreamExtractor
 
