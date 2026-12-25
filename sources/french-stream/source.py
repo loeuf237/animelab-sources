@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import re
@@ -886,7 +887,10 @@ class FrenchStreamService:
             active_fm = native_plugin_manager.get_source_by_id("french-manga") or scraping_service
         except Exception:
             active_fm = scraping_service
-        return active_fm.extract_download_info(url, preferred_quality=preferred_quality)
+        fn = active_fm.extract_download_info
+        if "preferred_quality" in inspect.signature(fn).parameters:
+            return fn(url, preferred_quality=preferred_quality)
+        return fn(url)
 
     def get_alternate_players(self, url: str) -> List[str]:
         clean = _clean_player_url(url)
