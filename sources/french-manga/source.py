@@ -984,18 +984,39 @@ class ScrapingService:
             candidates.insert(0, url)
         return candidates
 
+    @staticmethod
+    def _matches_preferred_server(cand_url: str, preferred_server: Optional[str]) -> bool:
+        pref = (preferred_server or "").strip().lower()
+        if not pref or pref == "auto":
+            return False
+        low = (cand_url or "").lower()
+        if pref in ("lulustream", "lulu", "luluvdo"):
+            return is_lulu_url(cand_url)
+        if pref == "vidara":
+            return "vidara." in low or "ogbnequ." in low
+        if pref == "vidzy":
+            return "vidzy" in low
+        return pref in low
+
     async def resolve_episode_stream(
         self,
         url: str,
+        preferred_server: Optional[str] = None,
         preferred_quality: Optional[str] = None,
         *,
         for_playback: bool = False,
     ) -> Dict[str, Any]:
-        """Resolve a French-Manga episode URL with automatic fallback across alternate hosters."""
+        """Resolve a French-Manga episode URL honoring preferred_server & preferred_quality."""
         from animelab.services.extractors import extractor_registry
 
         candidates = self.get_alternate_players(url)
+        if preferred_server and preferred_server.lower() != "auto":
+            preferred = [c for c in candidates if self._matches_preferred_server(c, preferred_server)]
+            others = [c for c in candidates if c not in preferred]
+            candidates = preferred + others
+
         last_error: Optional[Exception] = None
+        pending_verification: Optional[VerificationRequired] = None
         for cand_url in candidates:
             try:
                 if is_lulu_url(cand_url) or "vidzy" in cand_url.lower():
@@ -1006,7 +1027,7 @@ class ScrapingService:
                     )
                     if info and info.get("videoUrl"):
                         out = dict(info)
-                        out.setdefault("serverType", "Lulustream" if is_lulu_url(cand_url) else "vidzy")
+                        out.setdefault("serverType", "Lulustream" if is_lulu_url(cand_url) else "Vidzy")
                         if for_playback and out.get("masterUrl") and out.get("audioTracks"):
                             out["playbackUrl"] = out["masterUrl"]
                         return out
@@ -1029,12 +1050,16 @@ class ScrapingService:
                             "headers": extracted.headers or {},
                             "size": extracted.size,
                         }
-            except VerificationRequired:
-                raise
+            except VerificationRequired as vexc:
+                if pending_verification is None:
+                    pending_verification = vexc
+                continue
             except Exception as exc:
                 last_error = exc
                 logger.debug("[french-manga] Candidate hoster failed (%s): %s", cand_url, exc)
                 continue
+        if pending_verification is not None:
+            raise pending_verification
         if last_error is not None:
             raise last_error
         return {}
@@ -1221,14 +1246,36 @@ class Plugin(SourcePlugin):
         for_playback: bool = False,
         **kwargs,
     ) -> Dict[str, Any]:
+        fm_settings: Dict[str, Any] = {}
+        try:
+            from animelab.services.sources.settings import source_settings_service
+            fm_settings = source_settings_service.get_source_settings("french-manga") or {}
+        except Exception:
+            fm_settings = {}
+
+        pref_srv = preferred_server if (preferred_server and str(preferred_server).lower() != "auto") else None
+        if not pref_srv:
+            saved_srv = str(fm_settings.get("default_server") or "").strip()
+            if saved_srv and saved_srv.lower() != "auto":
+                pref_srv = saved_srv
+
+        pref_q = preferred_quality if (preferred_quality and str(preferred_quality).lower() != "auto") else None
+        if not pref_q:
+            saved_q = str(fm_settings.get("preferred_quality") or "").strip()
+            if saved_q and saved_q.lower() != "auto":
+                pref_q = saved_q
+            elif str(fm_settings.get("quality_strategy") or "").lower() in ("lowest", "faible", "min"):
+                pref_q = "lowest"
+
         fn = getattr(self._impl, "resolve_episode_stream", None)
         if fn is not None:
             return await fn(
                 url,
-                preferred_quality=preferred_quality if (preferred_quality and preferred_quality != "auto") else None,
+                preferred_server=pref_srv,
+                preferred_quality=pref_q,
                 for_playback=for_playback,
             )
-        return await asyncio.to_thread(self._impl.extract_download_info, url)
+        return await asyncio.to_thread(self._impl.extract_download_info, url, preferred_quality=pref_q)
 
     def get_stream_headers(self, url: str) -> Dict[str, str]:
         low = (url or "").lower()

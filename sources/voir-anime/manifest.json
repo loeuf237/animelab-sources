@@ -1,7 +1,7 @@
 {
   "id": "voir-anime",
   "name": "VoirAnime",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "apiVersion": 1,
   "kind": "source",
   "format": "python",
@@ -23,6 +23,7 @@
   "supportedServers": ["myTV", "VOE", "Streamtape", "FHD1", "MOON"],
   "supportedQualities": ["1080p", "720p", "480p", "360p"],
   "supportsCustomBaseUrl": true,
+  "companions": ["vidmoly", "voe", "streamtape", "filemoon", "mailru"],
   "description": "Catalogue anime VF/VOSTFR sur VoirAnime.",
   "author": "AnimeLab",
   "entry": "source.py"

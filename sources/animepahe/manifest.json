@@ -1,7 +1,7 @@
 {
   "id": "animepahe",
   "name": "AnimePahe",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "apiVersion": 1,
   "kind": "source",
   "format": "python",
@@ -37,6 +37,7 @@
   "supportedServers": ["Kwik"],
   "supportedQualities": ["1080p", "720p", "360p"],
   "supportsCustomBaseUrl": true,
+  "companions": ["kwik"],
   "description": "Anime catalog in English/VOST with Kwik extractor.",
   "author": "AnimeLab",
   "entry": "source.py"

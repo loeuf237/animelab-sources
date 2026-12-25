@@ -849,13 +849,29 @@ class VoirAnimeScrapingService:
                 if target_server and target_server.lower() == "auto":
                     target_server = None
 
+                server_aliases = {
+                    "streamtape": "stape",
+                    "stape": "stape",
+                    "vidmoly": "mytv",
+                    "voembed": "mytv",
+                    "mytv": "mytv",
+                    "filemoon": "moon",
+                    "byse": "moon",
+                    "moon": "moon",
+                    "mailru": "fhd1",
+                    "mail.ru": "fhd1",
+                    "fhd1": "fhd1",
+                    "voe": "voe",
+                }
+                norm_target = server_aliases.get((target_server or "").strip().lower(), (target_server or "").strip().lower())
+
                 default_priority = ["myTV", "fhd1", "voe", "moon", "stape"]
                 try_order: List[str] = []
 
                 # Si un serveur préféré est spécifié et disponible, le tenter en premier
-                if target_server:
+                if norm_target:
                     for s_key in sources.keys():
-                        if s_key.lower() == target_server.lower():
+                        if server_aliases.get(s_key.lower(), s_key.lower()) == norm_target or s_key.lower() == norm_target:
                             try_order.append(s_key)
                             break
 
@@ -874,68 +890,108 @@ class VoirAnimeScrapingService:
                 qualities: Dict[str, str] = {}
                 subtitle_url = ""
                 resolved_server = "unknown"
+                resolved_headers: Dict[str, str] = {}
                 qualities_sizes_bytes: Dict[str, int] = {}
                 qualities_sizes_formatted: Dict[str, str] = {}
                 detected_size: int = -1
+                pending_verification: Optional[VerificationRequired] = None
 
                 # 3. Résolution selon l'ordre de priorité (avec fallback automatique si indisponible)
                 for s_name in try_order:
                     s_url = sources[s_name]
                     logger.info("[voir-anime] Attempting resolution on server '%s' (%s)", s_name, s_url)
                     s_lower = s_name.lower()
-
-                    if s_lower == "mytv" or any(h in s_url for h in ["voembed", "vidmoly"]):
-                        mytv_res = self._resolve_mytv(s_url, episode_url, client)
-                        if len(mytv_res) >= 4:
-                            u, q, sub, q_sizes_bytes = mytv_res[:4]
-                        else:
-                            u, q, sub = mytv_res[:3]
-                            q_sizes_bytes = {}
-                        if u:
-                            best_url, qualities, subtitle_url = u, q, sub
-                            resolved_server = "myTV"
-                            qualities_sizes_bytes = q_sizes_bytes
-                            for qk, qsz in q_sizes_bytes.items():
-                                if qsz > 0:
-                                    qualities_sizes_formatted[qk] = format_bytes(qsz)
-                            break
-
-                    elif s_lower in ["stape", "streamtape"] or "streamtape" in s_url:
-                        mp4_url = self._resolve_streamtape(s_url, episode_url, client)
-                        if mp4_url:
-                            best_url = mp4_url
-                            qualities = {"1080p (Streamtape)": mp4_url}
-                            resolved_server = "stape"
-                            try:
-                                hr = client.head(mp4_url, headers={"Referer": "https://streamtape.com/"}, timeout=5.0, follow_redirects=True)
-                                cl = hr.headers.get("Content-Length")
-                                if cl and cl.isdigit() and int(cl) > 0:
-                                    detected_size = int(cl)
-                                    qualities_sizes_bytes["1080p (Streamtape)"] = detected_size
-                                    qualities_sizes_formatted["1080p (Streamtape)"] = format_bytes(detected_size)
-                            except VerificationRequired:
-                                raise
-                            except Exception:
-                                pass
-                            break
-
-                    elif s_lower == "voe" or "voe" in s_url:
-                        u, q = self._resolve_voe(s_url, episode_url, client)
-                        if u:
-                            best_url, qualities = u, q
-                            resolved_server = "voe"
-                            if ".m3u8" in u.lower():
-                                q_sizes = self._estimate_m3u8_sizes_sync(u, qualities, {}, client, referer="https://voe.sx/")
-                                if q_sizes:
-                                    qualities_sizes_bytes = q_sizes
-                                    for qk, qsz in q_sizes.items():
-                                        if qsz > 0:
-                                            qualities_sizes_formatted[qk] = format_bytes(qsz)
+                    try:
+                        if s_lower == "mytv" or any(h in s_url for h in ["voembed", "vidmoly"]):
+                            mytv_res = self._resolve_mytv(s_url, episode_url, client)
+                            if len(mytv_res) >= 4:
+                                u, q, sub, q_sizes_bytes = mytv_res[:4]
                             else:
+                                u, q, sub = mytv_res[:3]
+                                q_sizes_bytes = {}
+                            if u:
+                                best_url, qualities, subtitle_url = u, q, sub
+                                resolved_server = "myTV"
+                                parsed_emb = urlparse(s_url)
+                                emb_origin = f"{parsed_emb.scheme}://{parsed_emb.netloc}" if parsed_emb.netloc else "https://voembed.net"
+                                resolved_headers = {
+                                    "Referer": f"{emb_origin}/",
+                                    "Origin": emb_origin,
+                                    "User-Agent": proxy_service.get_user_agent(),
+                                }
+                                qualities_sizes_bytes = q_sizes_bytes
+                                for qk, qsz in q_sizes_bytes.items():
+                                    if qsz > 0:
+                                        qualities_sizes_formatted[qk] = format_bytes(qsz)
+                                break
+
+                        elif s_lower in ["stape", "streamtape"] or "streamtape" in s_url:
+                            mp4_url = self._resolve_streamtape(s_url, episode_url, client)
+                            if mp4_url:
+                                best_url = mp4_url
+                                qualities = {"1080p (Streamtape)": mp4_url}
+                                resolved_server = "Streamtape"
+                                resolved_headers = {
+                                    "Referer": "https://streamtape.com/",
+                                    "User-Agent": proxy_service.get_user_agent(),
+                                }
                                 try:
-                                    parsed_voe = urllib.parse.urlparse(u)
-                                    v_ref = f"{parsed_voe.scheme}://{parsed_voe.netloc}/" if parsed_voe.netloc else "https://voe.sx/"
-                                    hr = client.head(u, headers={"Referer": v_ref}, timeout=5.0, follow_redirects=True)
+                                    hr = client.head(mp4_url, headers={"Referer": "https://streamtape.com/"}, timeout=5.0, follow_redirects=True)
+                                    cl = hr.headers.get("Content-Length")
+                                    if cl and cl.isdigit() and int(cl) > 0:
+                                        detected_size = int(cl)
+                                        qualities_sizes_bytes["1080p (Streamtape)"] = detected_size
+                                        qualities_sizes_formatted["1080p (Streamtape)"] = format_bytes(detected_size)
+                                except VerificationRequired:
+                                    raise
+                                except Exception:
+                                    pass
+                                break
+
+                        elif s_lower == "voe" or "voe" in s_url:
+                            u, q = self._resolve_voe(s_url, episode_url, client)
+                            if u:
+                                best_url, qualities = u, q
+                                resolved_server = "VOE"
+                                parsed_voe = urlparse(s_url)
+                                v_ref = f"{parsed_voe.scheme}://{parsed_voe.netloc}/" if parsed_voe.netloc else "https://voe.sx/"
+                                resolved_headers = {
+                                    "Referer": v_ref,
+                                    "User-Agent": proxy_service.get_user_agent(),
+                                }
+                                if ".m3u8" in u.lower():
+                                    q_sizes = self._estimate_m3u8_sizes_sync(u, qualities, {}, client, referer=v_ref)
+                                    if q_sizes:
+                                        qualities_sizes_bytes = q_sizes
+                                        for qk, qsz in q_sizes.items():
+                                            if qsz > 0:
+                                                qualities_sizes_formatted[qk] = format_bytes(qsz)
+                                else:
+                                    try:
+                                        hr = client.head(u, headers={"Referer": v_ref}, timeout=5.0, follow_redirects=True)
+                                        cl = hr.headers.get("Content-Length")
+                                        if cl and cl.isdigit() and int(cl) > 0:
+                                            detected_size = int(cl)
+                                            for qk in qualities.keys():
+                                                qualities_sizes_bytes[qk] = detected_size
+                                                qualities_sizes_formatted[qk] = format_bytes(detected_size)
+                                    except VerificationRequired:
+                                        raise
+                                    except Exception:
+                                        pass
+                                break
+
+                        elif s_lower == "fhd1" or "mail.ru" in s_url:
+                            u, q = self._resolve_fhd1(s_url, episode_url, client)
+                            if u:
+                                best_url, qualities = u, q
+                                resolved_server = "FHD1"
+                                resolved_headers = {
+                                    "Referer": "https://my.mail.ru/",
+                                    "User-Agent": proxy_service.get_user_agent(),
+                                }
+                                try:
+                                    hr = client.head(u, headers={"Referer": "https://my.mail.ru/"}, timeout=5.0, follow_redirects=True)
                                     cl = hr.headers.get("Content-Length")
                                     if cl and cl.isdigit() and int(cl) > 0:
                                         detected_size = int(cl)
@@ -946,33 +1002,28 @@ class VoirAnimeScrapingService:
                                     raise
                                 except Exception:
                                     pass
-                            break
+                                break
 
-                    elif s_lower == "fhd1" or "mail.ru" in s_url:
-                        u, q = self._resolve_fhd1(s_url, episode_url, client)
-                        if u:
-                            best_url, qualities = u, q
-                            resolved_server = "fhd1"
-                            try:
-                                hr = client.head(u, headers={"Referer": "https://my.mail.ru/"}, timeout=5.0, follow_redirects=True)
-                                cl = hr.headers.get("Content-Length")
-                                if cl and cl.isdigit() and int(cl) > 0:
-                                    detected_size = int(cl)
-                                    for qk in qualities.keys():
-                                        qualities_sizes_bytes[qk] = detected_size
-                                        qualities_sizes_formatted[qk] = format_bytes(detected_size)
-                            except VerificationRequired:
-                                raise
-                            except Exception:
-                                pass
-                            break
+                        elif s_lower == "moon" or "gn1r5n" in s_url or "byse" in s_url:
+                            u, q = self._resolve_moon(s_url, episode_url, client)
+                            if u:
+                                best_url, qualities = u, q
+                                resolved_server = "MOON"
+                                parsed_m = urlparse(s_url)
+                                m_ref = f"{parsed_m.scheme}://{parsed_m.netloc}/" if parsed_m.netloc else s_url
+                                resolved_headers = {
+                                    "Referer": m_ref,
+                                    "User-Agent": proxy_service.get_user_agent(),
+                                }
+                                break
+                    except VerificationRequired as vexc:
+                        logger.info("[voir-anime] Server '%s' requested verification; trying fallback servers", s_name)
+                        if pending_verification is None:
+                            pending_verification = vexc
+                        continue
 
-                    elif s_lower == "moon" or "gn1r5n" in s_url or "byse" in s_url:
-                        u, q = self._resolve_moon(s_url, episode_url, client)
-                        if u:
-                            best_url, qualities = u, q
-                            resolved_server = "moon"
-                            break
+                if not best_url and pending_verification is not None:
+                    raise pending_verification
 
                 # 4. Sélection de la qualité souhaitée
                 selected_q_label = ""
@@ -1057,6 +1108,8 @@ class VoirAnimeScrapingService:
                 result["size"] = detected_size
                 result["formattedSize"] = formatted_sz
                 result["qualitiesSizes"] = json.dumps(qualities_sizes_formatted)
+                if resolved_headers:
+                    result["headers"] = resolved_headers
 
         except VerificationRequired:
             raise
@@ -1378,27 +1431,54 @@ class VoirAnimeScrapingService:
         return "", {}
 
     def _resolve_moon(self, ifr_url: str, referer: str, client: httpx.Client) -> Tuple[str, Dict[str, str]]:
-        """Résout le lecteur MOON (Byse) vers son flux de streaming."""
+        """Résout le lecteur MOON (Byse / Filemoon) en utilisant le domaine dynamique de l'iframe."""
         try:
-            m_code = re.search(r"/e/([a-zA-Z0-9]+)", ifr_url)
+            m_code = re.search(r"/[ev]/([a-zA-Z0-9]+)", ifr_url)
             if not m_code:
                 return "", {}
-            code = m_code.group(1)
-            base_moon = "https://gn1r5n.org"
+            parsed_ifr = urlparse(ifr_url)
+            base_moon = f"{parsed_ifr.scheme}://{parsed_ifr.netloc}" if parsed_ifr.netloc else "https://gn1r5n.org"
             va_base = self.base_url.rstrip("/")
             embed_origin = urlparse(va_base).hostname or "voiranime.cx"
             headers = {
                 "User-Agent": proxy_service.get_user_agent(),
-                "Referer": ifr_url,
+                "Referer": referer or (va_base + "/"),
                 "X-Embed-Origin": embed_origin,
                 "X-Embed-Referer": va_base + "/",
                 "X-Embed-Parent": va_base + "/",
             }
-            det_url = f"{base_moon}/api/videos/{code}/embed/details"
-            r_det = client.get(det_url, headers=headers, timeout=8)
-            if r_det.status_code == 200:
-                stream_url = f"{base_moon}/api/videos/stream/{code}"
-                return stream_url, {"1080p (MOON)": stream_url}
+            resp = client.get(ifr_url, headers=headers, timeout=10)
+            if resp.status_code == 200:
+                raw_html = resp.text
+                try:
+                    from animelab.services.extractors.unpacking import try_unpack
+                    search_text = f"{raw_html}\n{try_unpack(raw_html)}"
+                except Exception:
+                    search_text = raw_html
+                m_m3u8 = re.search(r"""["'](https?://[^"'\s<>]+\.m3u8[^"'\s<>]*)["']""", search_text)
+                if m_m3u8:
+                    master = html.unescape(m_m3u8.group(1).replace("\\/", "/"))
+                    qualities = self._extract_qualities_from_m3u8(master, client)
+                    if not qualities:
+                        qualities = {"1080p (MOON)": master}
+                    best = qualities.get("1080p") or qualities.get("720p") or next(iter(qualities.values()))
+                    return best, qualities
+            # Fallback API playback JSON (unencrypted sources list if exposed)
+            code = m_code.group(1)
+            p_resp = client.get(f"{base_moon}/api/videos/{code}/embed/playback", headers=headers, timeout=8)
+            if p_resp.status_code == 200:
+                pdata = p_resp.json()
+                sources_list = (pdata.get("playback") or {}).get("sources") if isinstance(pdata, dict) else None
+                if isinstance(sources_list, list):
+                    qualities: Dict[str, str] = {}
+                    for src in sources_list:
+                        u = src.get("url") if isinstance(src, dict) else ""
+                        if isinstance(u, str) and u.startswith("http"):
+                            lbl = str(src.get("label") or src.get("quality") or "1080p")
+                            qualities[lbl] = u
+                    if qualities:
+                        best = qualities.get("1080p") or qualities.get("720p") or next(iter(qualities.values()))
+                        return best, qualities
         except VerificationRequired:
             raise
         except Exception as e:
@@ -1592,19 +1672,32 @@ class Plugin(SourcePlugin):
         quality_strategy: Optional[str] = None,
         **kwargs,
     ) -> Dict[str, Any]:
-        pref_srv = preferred_server if (preferred_server and preferred_server != "auto") else None
-        pref_q = preferred_quality if (preferred_quality and preferred_quality != "auto") else None
+        va_settings: Dict[str, Any] = {}
+        try:
+            from animelab.services.sources.settings import source_settings_service
+            va_settings = source_settings_service.get_source_settings("voir-anime") or {}
+        except Exception:
+            va_settings = {}
+
+        pref_srv = preferred_server if (preferred_server and str(preferred_server).lower() != "auto") else None
+        if not pref_srv:
+            saved_srv = str(va_settings.get("default_server") or "").strip()
+            if saved_srv and saved_srv.lower() != "auto":
+                pref_srv = saved_srv
+            elif not for_playback:
+                fallback_srv = getattr(self._impl, "default_server", None)
+                if fallback_srv and str(fallback_srv).lower() != "auto":
+                    pref_srv = str(fallback_srv)
+
+        pref_q = preferred_quality if (preferred_quality and str(preferred_quality).lower() != "auto") else None
+        if not pref_q:
+            saved_q = str(va_settings.get("preferred_quality") or "").strip()
+            if saved_q and saved_q.lower() != "auto":
+                pref_q = saved_q
+
         if not quality_strategy:
-            try:
-                from animelab.services.sources.settings import source_settings_service
-                va_settings = source_settings_service.get_source_settings("voir-anime")
-                quality_strategy = va_settings.get("quality_strategy", "highest")
-            except Exception:
-                quality_strategy = "highest"
-        if not pref_srv and not for_playback:
-            pref_srv = getattr(self._impl, "default_server", None)
-            if pref_srv == "auto":
-                pref_srv = None
+            quality_strategy = str(va_settings.get("quality_strategy") or "highest")
+
         return await asyncio.to_thread(
             self._impl.extract_download_info,
             url,

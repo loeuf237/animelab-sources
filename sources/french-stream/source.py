@@ -897,17 +897,96 @@ class FrenchStreamService:
     # Video resolution
     # -------------------------------------------------------------------------
 
+    def _extract_vidzy_standalone(
+        self, vidzy_url: str, preferred_quality: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Self-contained Vidzy modern HLS fallback when french-manga plugin is not installed."""
+        from animelab.services.media.hls import parse_hls_master_full, select_hls_variant, variants_to_quality_map
+
+        domain = "https://vidzy.org"
+        m_dom = re.search(r"(https?://[^/]+)", vidzy_url)
+        if m_dom:
+            domain = m_dom.group(1)
+        m_id = re.search(r"embed-([A-Za-z0-9]+)\.html", vidzy_url)
+        vid_id = m_id.group(1) if m_id else vidzy_url.rstrip("/").rsplit("/", 1)[-1].replace("_n", "").replace("_o", "").replace(".html", "")
+        if not vid_id:
+            return {}
+        embed_url = f"{domain}/embed-{vid_id}.html"
+        with source_http.client(follow_redirects=True, timeout=12.0) as client:
+            resp = client.get(embed_url, headers={"Referer": f"{domain}/"})
+            if resp.status_code != 200:
+                return {}
+            embed_html = resp.text
+            m_src = re.search(r"""\bSRC\s*=\s*["']([^"']+\.m3u8[^"']*)["']""", embed_html)
+            if not m_src:
+                m_ru = re.search(r"""RU\s*=\s*["']([^"']+\.m3u8[^"']*)["']""", embed_html)
+                if not m_ru:
+                    return {}
+                ru_url = m_ru.group(1).replace("\\/", "/")
+                return {
+                    "videoUrl": ru_url,
+                    "selectedQuality": preferred_quality or "HD",
+                    "serverType": "Vidzy",
+                    "headers": {"Referer": f"{domain}/", "Origin": domain},
+                }
+            master_url = m_src.group(1).replace("\\/", "/")
+            m_st = re.search(r"""\bST\s*=\s*["']([^"']+)["']""", embed_html)
+            if m_st:
+                try:
+                    st_resp = client.get(m_st.group(1).replace("\\/", "/"), headers={"Referer": f"{domain}/"}, timeout=6.0)
+                    if st_resp.status_code == 200 and st_resp.json().get("s") == "dead":
+                        return {}
+                except Exception:
+                    pass
+            hls_headers = {"Referer": f"{domain}/", "Origin": domain}
+            m_resp = client.get(master_url, headers=hls_headers, timeout=12.0)
+            if m_resp.status_code != 200 or "#EXTM3U" not in m_resp.text:
+                return {}
+            resolved_master = str(getattr(m_resp, "url", "") or master_url)
+            variants, subtitles, audio_tracks = parse_hls_master_full(m_resp.text, resolved_master)
+            chosen = select_hls_variant(variants, preferred_quality=preferred_quality) if variants else None
+            video_url = chosen.url if chosen else resolved_master
+            selected_quality = chosen.label if chosen else (preferred_quality or "HD")
+            qualities_map = variants_to_quality_map(variants) if variants else {selected_quality: video_url}
+            out_audio = []
+            requirements = []
+            if audio_tracks:
+                for idx, tr in enumerate(audio_tracks):
+                    out_audio.append({
+                        "url": tr.url,
+                        "lang": tr.lang or "fr",
+                        "label": tr.name or (tr.lang or f"Audio {idx + 1}"),
+                        "default": tr.default or idx == 0,
+                        "headers": dict(hls_headers),
+                        "provenance": "vidzy",
+                    })
+                requirements.append("separate_audio")
+            return {
+                "videoUrl": video_url,
+                "masterUrl": resolved_master,
+                "selectedQuality": selected_quality,
+                "videoQualities": json.dumps(qualities_map),
+                "subtitleUrl": subtitles[0]["url"] if subtitles else "",
+                "subtitles": json.dumps(subtitles),
+                "audioTracks": out_audio,
+                "requirements": requirements,
+                "headers": hls_headers,
+                "serverType": "Vidzy",
+            }
+
     def extract_download_info(
         self, url: str, preferred_quality: Optional[str] = None
     ) -> Dict[str, Any]:
-        """Synchronously resolve a Vidzy / Luluvdo URL via the active Vidzy extractor."""
+        """Synchronously resolve a Vidzy / Luluvdo URL via active french-manga or standalone Vidzy."""
         active_fm = _active_french_manga()
-        if active_fm is None or not hasattr(active_fm, "extract_download_info"):
-            return {}
-        fn = active_fm.extract_download_info
-        if "preferred_quality" in inspect.signature(fn).parameters:
-            return fn(url, preferred_quality=preferred_quality)
-        return fn(url)
+        if active_fm is not None and hasattr(active_fm, "extract_download_info"):
+            fn = active_fm.extract_download_info
+            if "preferred_quality" in inspect.signature(fn).parameters:
+                return fn(url, preferred_quality=preferred_quality)
+            return fn(url)
+        if _is_vidzy_url(url):
+            return self._extract_vidzy_standalone(url, preferred_quality=preferred_quality)
+        return {}
 
     def get_alternate_players(self, url: str) -> List[str]:
         clean = _clean_player_url(url)
@@ -916,17 +995,42 @@ class FrenchStreamService:
             candidates.insert(0, clean)
         return candidates
 
+    @staticmethod
+    def _matches_preferred_server(cand_url: str, preferred_server: Optional[str]) -> bool:
+        pref = (preferred_server or "").strip().lower()
+        if not pref or pref == "auto":
+            return False
+        low = (cand_url or "").lower()
+        if pref == "vidzy":
+            return _is_vidzy_url(cand_url)
+        if pref == "vidara":
+            return "vidara." in low or "ogbnequ." in low
+        if pref in ("doodstream", "dood"):
+            return any(k in low for k in ("dood", "ds2play", "d000", "playmogo", "/doodz/"))
+        if pref == "voe":
+            return "voe" in low or "/voe" in low
+        if pref == "uqload":
+            return "uqload" in low
+        return pref in low
+
     async def resolve_episode_stream(
         self,
         url: str,
+        preferred_server: Optional[str] = None,
         preferred_quality: Optional[str] = None,
         *,
         for_playback: bool = False,
     ) -> Dict[str, Any]:
-        """Resolve a French-Stream embed URL with automatic fallback across alternate hosters."""
+        """Resolve a French-Stream embed URL honoring preferred_server & preferred_quality."""
         candidates = self.get_alternate_players(url)
         if not candidates:
             return {}
+        if preferred_server and preferred_server.lower() != "auto":
+            preferred = [c for c in candidates if self._matches_preferred_server(c, preferred_server)]
+            others = [c for c in candidates if c not in preferred]
+            candidates = preferred + others
+
+        pending_verification: Optional[VerificationRequired] = None
         for clean_url in candidates:
             try:
                 if _is_vidzy_url(clean_url):
@@ -938,7 +1042,7 @@ class FrenchStreamService:
                     if info and info.get("videoUrl"):
                         out = {
                             **info,
-                            "serverType": info.get("serverType") or "vidzy",
+                            "serverType": info.get("serverType") or "Vidzy",
                             "selectedQuality": info.get("selectedQuality") or preferred_quality or "HD",
                         }
                         if for_playback and out.get("masterUrl") and out.get("audioTracks"):
@@ -963,11 +1067,15 @@ class FrenchStreamService:
                             "headers": extracted.headers or {},
                             "size": extracted.size,
                         }
-            except VerificationRequired:
-                raise
+            except VerificationRequired as vexc:
+                if pending_verification is None:
+                    pending_verification = vexc
+                continue
             except Exception as exc:
                 logger.debug("[french-stream] Hoster %s failed, trying next fallback: %s", clean_url, exc)
                 continue
+        if pending_verification is not None:
+            raise pending_verification
         return {}
 
 from animelab.sdk import PluginCapabilities, SourcePlugin
@@ -1026,9 +1134,31 @@ class Plugin(SourcePlugin):
         for_playback: bool = False,
         **kwargs,
     ) -> Dict[str, Any]:
+        fs_settings: Dict[str, Any] = {}
+        try:
+            from animelab.services.sources.settings import source_settings_service
+            fs_settings = source_settings_service.get_source_settings("french-stream") or {}
+        except Exception:
+            fs_settings = {}
+
+        pref_srv = preferred_server if (preferred_server and str(preferred_server).lower() != "auto") else None
+        if not pref_srv:
+            saved_srv = str(fs_settings.get("default_server") or "").strip()
+            if saved_srv and saved_srv.lower() != "auto":
+                pref_srv = saved_srv
+
+        pref_q = preferred_quality if (preferred_quality and str(preferred_quality).lower() != "auto") else None
+        if not pref_q:
+            saved_q = str(fs_settings.get("preferred_quality") or "").strip()
+            if saved_q and saved_q.lower() != "auto":
+                pref_q = saved_q
+            elif str(fs_settings.get("quality_strategy") or "").lower() in ("lowest", "faible", "min"):
+                pref_q = "lowest"
+
         return await self._impl.resolve_episode_stream(
             url,
-            preferred_quality=preferred_quality if (preferred_quality and preferred_quality != "auto") else None,
+            preferred_server=pref_srv,
+            preferred_quality=pref_q,
             for_playback=for_playback,
         )
 
