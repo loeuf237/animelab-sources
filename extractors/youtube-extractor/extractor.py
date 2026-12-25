@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 MANIFEST = {
     "id": "youtube-extractor",
     "name": "YouTube Extractor",
-    "version": "1.0.2",
+    "version": "1.1.0",
     "apiVersion": 1,
     "kind": "extractor",
     "format": "python",
@@ -349,7 +349,7 @@ class Plugin(ExtractorPlugin):
 
     id = "youtube-extractor"
     name = "YouTube Extractor"
-    version = "1.0.2"
+    version = "1.1.0"
     domains = list(MANIFEST["domains"])
 
     def get_default_referer(self, url: str) -> str:
