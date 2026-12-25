@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 MANIFEST = {
     "id": "youtube",
     "name": "YouTube",
-    "version": "1.0.1",
+    "version": "1.2.0",
     "apiVersion": 1,
     "kind": "source",
     "format": "python",
@@ -669,7 +669,7 @@ class Plugin(SourcePlugin):
     name = "YouTube"
     lang = "all"
     base_url = "https://www.youtube.com"
-    version = "1.0.1"
+    version = "1.2.0"
     runtime = "sdk-python"
     domains = tuple(MANIFEST["domains"])
     capabilities = PluginCapabilities(

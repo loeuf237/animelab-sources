@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 MANIFEST = {
     "id": "youtube-extractor",
     "name": "YouTube Extractor",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "apiVersion": 1,
     "kind": "extractor",
     "format": "python",
@@ -135,6 +135,58 @@ def _detect_js_runtimes() -> dict[str, dict[str, str]]:
     return {}
 
 
+_EMBEDDED_JCP_REGISTERED = False
+
+
+def _ensure_embedded_js_provider() -> bool:
+    """Register an embedded V8/WebView EJS challenge provider for yt-dlp when no CLI JS runtime exists."""
+    global _EMBEDDED_JCP_REGISTERED
+    try:
+        from animelab.services.extensions.seanime.runtime import (
+            eval_js_script,
+            is_embedded_js_available,
+        )
+    except Exception:
+        return False
+    if not is_embedded_js_available():
+        return False
+    if _EMBEDDED_JCP_REGISTERED:
+        return True
+    try:
+        from yt_dlp.extractor.youtube.jsc._builtin.ejs import EJSBaseJCP
+        from yt_dlp.extractor.youtube.jsc.provider import (
+            JsChallengeProvider,
+            JsChallengeProviderError,
+            JsChallengeRequest,
+            register_preference,
+            register_provider,
+        )
+
+        @register_provider
+        class _AnimelabEmbeddedJsJCP(EJSBaseJCP):
+            PROVIDER_NAME = "animelab_embedded_js"
+            JS_RUNTIME_NAME = "animelab_embedded_js"
+
+            def is_available(self, /) -> bool:
+                return self._available and is_embedded_js_available()
+
+            def _run_js_runtime(self, stdin: str, /) -> str:
+                try:
+                    return eval_js_script(stdin, timeout_ms=45_000)
+                except Exception as exc:
+                    raise JsChallengeProviderError(f"Embedded JS solver failed: {exc}") from exc
+
+        @register_preference(_AnimelabEmbeddedJsJCP)
+        def _embedded_js_pref(provider: JsChallengeProvider, requests: list[JsChallengeRequest]) -> int:
+            return 900
+
+        _EMBEDDED_JCP_REGISTERED = True
+        return True
+    except Exception as exc:
+        logger.debug("[youtube-extractor] Embedded JS challenge provider unavailable: %s", exc)
+        return False
+
+
 def _canonical_youtube_url(url: str) -> str:
     raw = (url or "").split("#", 1)[0].strip()
     if not raw:
@@ -224,7 +276,7 @@ def _export_session_cookies(target_url: str) -> http.cookiejar.CookieJar | None:
     try:
         jar = http.cookiejar.CookieJar()
         seen: set[tuple[str, str, str]] = set()
-        for url in (target_url, "https://www.youtube.com/", "https://youtube.com/"):
+        for url in (target_url, "https://www.youtube.com/", "https://m.youtube.com/", "https://youtube.com/"):
             state = source_http.state(url)
             with state.condition:
                 for c in state.cookies:
@@ -349,7 +401,7 @@ class Plugin(ExtractorPlugin):
 
     id = "youtube-extractor"
     name = "YouTube Extractor"
-    version = "1.1.0"
+    version = "1.2.0"
     domains = list(MANIFEST["domains"])
 
     def get_default_referer(self, url: str) -> str:
@@ -384,6 +436,8 @@ class Plugin(ExtractorPlugin):
 
         proxy_url = _active_proxy_url()
         js_runtimes = _detect_js_runtimes()
+        embedded_js_ok = False if js_runtimes else _ensure_embedded_js_provider()
+        has_any_js = bool(js_runtimes) or embedded_js_ok
         session_cookies = _export_session_cookies(target_url)
         has_yt_auth = _has_youtube_auth_cookies(session_cookies)
 
@@ -405,6 +459,7 @@ class Plugin(ExtractorPlugin):
             }
             if js_runtimes:
                 ydl_opts["js_runtimes"] = js_runtimes
+            if has_any_js:
                 ydl_opts["remote_components"] = {"ejs:github"}
             if proxy_url:
                 ydl_opts["proxy"] = proxy_url
@@ -420,12 +475,10 @@ class Plugin(ExtractorPlugin):
                 return ydl.extract_info(target_url, download=False)
 
         def _extract_sync() -> dict[str, Any] | None:
-            # On Android (and any environment without a JS runtime), yt-dlp disables
-            # cookie-free mobile clients whenever cookies are present in cookiejar.
-            # Try cookie-free clients first when no JS runtime exists, and only send
-            # genuine authenticated YouTube cookies.
+            # Prefer authenticated extraction first whenever both auth cookies and a JS
+            # challenge solver (CLI runtime or Android/Desktop embedded V8) are available.
             attempts: list[tuple[bool, list[str] | None]] = []
-            if js_runtimes and has_yt_auth:
+            if has_any_js and has_yt_auth:
                 attempts.append((True, None))
                 attempts.append((False, None))
                 attempts.append((False, ["android_sdkless"]))
